@@ -5,7 +5,7 @@ QField 用プラグイン集。Author: motohirooya
 | プラグイン | 内容 | インストールURL |
 |---|---|---|
 | [pen-autosplit](pen-autosplit/) | ペンで書いた線を、ペンを離した瞬間に自動で新しいLINE地物として保存 | `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-autosplit.zip` |
-| [point-stamp](point-stamp/) | 種別(値マップ)を選んで、ペンで触れた位置に点の地物を次々に追加(デバッグ版) | `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/point-stamp.zip` |
+| [point-stamp](point-stamp/) | 種別(値マップ)を選んで、ペンで触れた位置に点の地物を次々に追加 | `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/point-stamp.zip` |
 
 インストール: QField の 設定 → プラグイン →「URLからプラグインをインストール」に上のURLを入れる。
 
