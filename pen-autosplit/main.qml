@@ -2,7 +2,7 @@
 // 名称: ペン自動確定 (Pen Auto Split)
 // Author: motohirooya
 // License: MIT
-// Version: 0.1 (デバッグ版)
+// Version: 0.2 (デバッグ版)
 // 対象: QField (iOS App Store 最新版で確認予定。実機未確認)
 //
 // 概要:
@@ -28,6 +28,8 @@
 //     結果をデバッグログに出す
 //
 // 履歴:
+//   2026-12-06 v0.2 設定のレイヤ一覧が空になる不具合を修正(mapSettings.layers を使用)。
+//                   QFieldで使えない featureCount の件数ログを削除
 //   2026-12-06 v0.1 MITライセンスを明記(動作の変更なし)
 //   2026-12-06 v0.1 新規作成(デバッグログ付き)
 // ============================================================
@@ -135,19 +137,20 @@ Item {
     return null;
   }
 
-  // プロジェクト内の線レイヤ名の一覧。
+  // 地図に表示中の線レイヤ名の一覧。
+  // (qgisProject.mapLayers() は QField では関数として使えなかったため、mapSettings.layers を使う)
   function lineLayerNames() {
     var names = [];
     try {
-      var m = qgisProject.mapLayers();
-      for (var id in m) {
-        var l = m[id];
+      var ls = mapCanvas.mapSettings.layers;
+      for (var i = 0; i < ls.length; i++) {
         try {
-          var b = wkbBase(l.wkbType());
-          if (b === 2 || b === 5) names.push(l.name);
+          var b = wkbBase(ls[i].wkbType());
+          if (b === 2 || b === 5) names.push(ls[i].name);
         } catch (e) {}
       }
-    } catch (e2) { log("mapLayers 例外: " + e2); }
+      log("表示中レイヤ数=" + ls.length + " / 線レイヤ=" + names.length);
+    } catch (e2) { log("mapSettings.layers 例外: " + e2); }
     names.sort();
     return names;
   }
@@ -156,8 +159,7 @@ Item {
     if (!layer) return "レイヤ: なし";
     return "レイヤ: " + safe(function() { return layer.name; }) +
            " / wkbType=" + safe(function() { return layer.wkbType(); }) +
-           " / レイヤCRS=" + safe(function() { return layer.crs.authid; }) +
-           " / 件数=" + safe(function() { return layer.featureCount(); });
+           " / レイヤCRS=" + safe(function() { return layer.crs.authid; });
   }
 
   function envInfo() {
@@ -271,7 +273,6 @@ Item {
     log("WKT(先頭200字)=" + wkt.substring(0, 200));
 
     try {
-      var before = safe(function() { return layer.featureCount(); });
       var started = layer.startEditing();
       log("startEditing=" + started);
       var geom = GeometryUtils.createGeometryFromWkt(wkt);
@@ -287,8 +288,6 @@ Item {
         toast("保存に失敗しました(ログを確認)");
         return;
       }
-      var after = safe(function() { return layer.featureCount(); });
-      log("件数 " + before + " → " + after);
       try { layer.triggerRepaint(); } catch (e4) { log("triggerRepaint 例外: " + e4); }
       toast("線を保存しました(" + coords.length + "頂点)");
     } catch (e5) {
@@ -406,7 +405,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 440)
-    title: "ペン自動確定 設定 (v0.1)"
+    title: "ペン自動確定 設定 (v0.2)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property var layerNames: []
@@ -518,6 +517,6 @@ Item {
 
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(penButton);
-    log("プラグイン読み込み完了 v0.1");
+    log("プラグイン読み込み完了 v0.2");
   }
 }
