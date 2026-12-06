@@ -1,0 +1,7 @@
+[general]
+name=Point Stamp
+description=種別(値マップ)を選んで、ペンで触れた位置に点の地物を次々に追加します(属性フォームなし)
+author=motohirooya
+icon=icon.svg
+version=0.1
+homepage=https://github.com/motohirooya/qfield_plugins
