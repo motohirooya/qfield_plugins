@@ -34,3 +34,7 @@ Author: motohirooya
 ## 履歴
 
 - 2026-12-06 v0.1 新規作成(デバッグログ付き)
+
+## ライセンス
+
+MIT License(リポジトリ直下の LICENSE を参照)
