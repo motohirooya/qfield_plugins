@@ -2,7 +2,7 @@
 // 名称: ペン自動確定 (Pen Auto Split)
 // Author: motohirooya
 // License: MIT
-// Version: 0.3 (デバッグ版)
+// Version: 0.4 (デバッグ版・設定保存テスト)
 // 対象: QField (iOS App Store 最新版で確認予定。実機未確認)
 //
 // 概要:
@@ -27,6 +27,7 @@
 //     結果をデバッグログに出す
 //
 // 履歴:
+//   2026-12-06 v0.4 設定を保存できるかのテストを追加(デバッグログ画面のボタンと起動時のログ。線の描画は変更なし)
 //   2026-12-06 v0.3 ペンを離した瞬間に確定する方式に変更(待ち時間の設定とタイマーを廃止)
 //   2026-12-06 v0.2 設定のレイヤ一覧が空になる不具合を修正(mapSettings.layers を使用)。
 //                   QFieldで使えない featureCount の件数ログを削除
@@ -73,6 +74,40 @@ Item {
 
   function toast(msg) {
     try { mainWindow.displayToast(msg); } catch (e) { log("toast失敗: " + e); }
+  }
+
+  // ---- 設定の保存テスト ----
+  // QField で設定を保存できる方式を調べる。QtCore → Qt.labs.settings の順に試し、
+  // 使えたほうを store に入れる(import が使えないと例外になるので createQmlObject で試す)。
+  property var store: null
+
+  function initStore() {
+    var srcs = [
+      ["QtCore", "import QtQuick\nimport QtCore\nSettings { category: \"PenAutoSplit\" }"],
+      ["Qt.labs.settings", "import QtQuick\nimport Qt.labs.settings 1.0\nSettings { category: \"PenAutoSplit\" }"]
+    ];
+    for (var i = 0; i < srcs.length; i++) {
+      try {
+        var o = Qt.createQmlObject(srcs[i][1], plugin, "store" + i);
+        if (o) { store = o; log("設定の保存: " + srcs[i][0] + " を使用"); return; }
+      } catch (e) { log("設定の保存: " + srcs[i][0] + " は使えない: " + e); }
+    }
+    log("設定の保存: 使える方式が見つからない");
+  }
+
+  function storeSave() {
+    if (!store) { log("保存できない(方式なし)"); toast("設定を保存する仕組みが使えません"); return; }
+    var v = Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm:ss");
+    try { store.setValue("testValue", v); log("テスト値を保存: " + v); }
+    catch (e) { log("setValue 例外: " + e); return; }
+    try { store.sync(); log("sync 完了"); } catch (e2) { log("sync 例外(無視): " + e2); }
+    toast("テスト値を保存: " + v);
+  }
+
+  function storeLoad() {
+    if (!store) return "(方式なし)";
+    try { return String(store.value("testValue", "(未保存)")); }
+    catch (e) { return "(value 例外: " + e + ")"; }
   }
 
   // 値を安全に文字列化する。取得できなければ "n/a"。
@@ -379,7 +414,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 440)
-    title: "ペン自動確定 設定 (v0.3)"
+    title: "ペン自動確定 設定 (v0.4)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property var layerNames: []
@@ -455,6 +490,19 @@ Item {
       RowLayout {
         Layout.fillWidth: true
         Button {
+          text: "テスト値を保存"
+          Layout.fillWidth: true
+          onClicked: { plugin.storeSave(); logArea.text = plugin.logLines.join("\n"); }
+        }
+        Button {
+          text: "保存値を読む"
+          Layout.fillWidth: true
+          onClicked: { plugin.log("保存値=" + plugin.storeLoad()); logArea.text = plugin.logLines.join("\n"); }
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        Button {
           text: "全てコピー"
           Layout.fillWidth: true
           onClicked: { logArea.selectAll(); logArea.copy(); logArea.deselect(); plugin.toast("コピーしました"); }
@@ -475,6 +523,8 @@ Item {
 
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(penButton);
-    log("プラグイン読み込み完了 v0.3");
+    log("プラグイン読み込み完了 v0.4");
+    initStore();
+    if (store) log("起動時の保存値=" + storeLoad());
   }
 }
