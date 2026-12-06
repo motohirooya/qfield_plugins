@@ -2,7 +2,7 @@
 // 名称: 種別ポイント配置 (Point Stamp)
 // Author: motohirooya
 // License: MIT
-// Version: 0.1 (デバッグ版)
+// Version: 0.2 (デバッグ版)
 // 対象: QField (iOS App Store 最新版 / iPad + Apple Pencil 互換ペン。実機未確認)
 //
 // 概要:
@@ -28,6 +28,8 @@
 //   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる
 //
 // 履歴:
+//   2026-12-06 v0.2 値マップの読み取りを editFormConfig と AttributeFormModel で試す
+//                   (layer.editorWidgetSetup は QField では関数として使えなかった)
 //   2026-12-06 v0.1 新規作成(デバッグログ付き。値マップの読み取り方法を実機で調べる)
 // ============================================================
 
@@ -184,35 +186,118 @@ Item {
     return items;
   }
 
-  // 値マップを読む方法を順に試す。どれで読めたかをログに残す。
-  function readValueMap(layer, idx) {
-    // デバッグ: レイヤに編集ウィジェット関係の関数があるか
+  // オブジェクトの中身を短く文字列にする(ログ用)。
+  function brief(v) {
+    try {
+      if (v === undefined) return "undefined";
+      if (v === null) return "null";
+      var s = (typeof v === "object") ? JSON.stringify(v) : String(v);
+      if (s === undefined) s = String(v);
+      return s.length > 200 ? s.substring(0, 200) + "…" : s;
+    } catch (e) { return "(" + typeof v + ")"; }
+  }
+
+  // 値マップの設定(config)から種別を取り出す。config.map が無ければ空。
+  function itemsFromConfig(cfg) {
+    if (!cfg) return [];
+    var map = null;
+    try { map = cfg.map; } catch (e) {}
+    if (map === undefined || map === null) return [];
+    return parseValueMap(map);
+  }
+
+  // 方法1: layer.editFormConfig から読む。
+  function tryEditFormConfig(layer) {
+    var efc = null;
+    try { efc = layer.editFormConfig; } catch (e) { log("editFormConfig 取得失敗: " + e); return []; }
+    log("editFormConfig: typeof=" + typeof efc + " 値=" + brief(efc));
+    if (!efc) return [];
     try {
       var keys = [];
-      for (var k in layer) {
-        if (/widget|editor|valuemap|unique|config/i.test(k)) keys.push(k);
-      }
-      log("レイヤの関連メンバー: " + (keys.length ? keys.join(", ") : "(なし)"));
-    } catch (e0) { log("メンバー列挙 失敗: " + e0); }
-
+      for (var k in efc) keys.push(k);
+      log("editFormConfig のメンバー: " + (keys.length ? keys.join(", ") : "(なし)"));
+    } catch (e1) {}
     var tries = [
-      ["layer.editorWidgetSetup(idx)", function() { return layer.editorWidgetSetup(idx); }],
-      ["layer.editorWidgetSetup(name)", function() { return layer.editorWidgetSetup(typeFieldName); }]
+      ["widgetConfig(name)", function() { return efc.widgetConfig(typeFieldName); }],
+      ["widgetConfigs[name]", function() { return efc.widgetConfigs[typeFieldName]; }]
     ];
     for (var i = 0; i < tries.length; i++) {
       try {
-        var s = tries[i][1]();
-        if (!s) { log(tries[i][0] + " → 空"); continue; }
-        var wtype = safe(function() { return typeof s.type === "function" ? s.type() : s.type; });
-        var cfg = null;
-        try { cfg = (typeof s.config === "function") ? s.config() : s.config; } catch (e1) {}
-        log(tries[i][0] + " → ウィジェット種類=" + wtype + " / config=" + safe(function() { return JSON.stringify(cfg); }).substring(0, 300));
-        if (cfg && cfg.map !== undefined) {
-          var items = parseValueMap(cfg.map);
-          if (items.length > 0) { log("値マップを読めた: " + items.length + "件"); return items; }
-        }
-      } catch (e) { log(tries[i][0] + " 失敗: " + e); }
+        var cfg = tries[i][1]();
+        log("editFormConfig." + tries[i][0] + " → " + brief(cfg));
+        var items = itemsFromConfig(cfg);
+        if (items.length > 0) { log("値マップを読めた(editFormConfig): " + items.length + "件"); return items; }
+      } catch (e2) { log("editFormConfig." + tries[i][0] + " 失敗: " + e2); }
     }
+    return [];
+  }
+
+  // 方法2: QField の属性フォーム用モデル(AttributeFormModel)を作って読む。
+  // 役割(role)の番号が分からないので、各項目について 256〜330 番を総当たりで調べ、
+  // 値がフィールド名と一致する項目を見つけ、その項目で map を持つ値を探す。
+  property var formModelObj: null
+
+  function tryAttributeFormModel(layer) {
+    var am = formModelObj;
+    if (!am) {
+      try {
+        am = Qt.createQmlObject("import QtQuick\nimport org.qfield\nAttributeFormModel { featureModel: FeatureModel {} }", plugin, "formModel");
+        formModelObj = am;
+        log("AttributeFormModel を作成");
+      } catch (e) { log("AttributeFormModel 作成失敗: " + e); return []; }
+    }
+    try {
+      if (am.featureModel.currentLayer !== layer) am.featureModel.currentLayer = layer;
+      log("FeatureModel.currentLayer=" + brief(am.featureModel.currentLayer ? am.featureModel.currentLayer.name : null));
+    } catch (e1) { log("FeatureModel に currentLayer を設定できない: " + e1); return []; }
+
+    var rows = 0;
+    try { rows = am.rowCount(); } catch (e2) { log("rowCount 失敗: " + e2); return []; }
+    log("AttributeFormModel 最上位の行数=" + rows);
+
+    var found = [];
+    var visited = 0;
+    function walk(parentIdx, depth) {
+      var n = 0;
+      try { n = parentIdx ? am.rowCount(parentIdx) : am.rowCount(); } catch (e) { return; }
+      for (var r = 0; r < n && visited < 200; r++) {
+        var idx = null;
+        try { idx = parentIdx ? am.index(r, 0, parentIdx) : am.index(r, 0); } catch (e3) { continue; }
+        visited++;
+        var vals = {};
+        var nameRole = -1;
+        for (var role = 256; role <= 330; role++) {
+          var v;
+          try { v = am.data(idx, role); } catch (e4) { continue; }
+          if (v === undefined || v === null || v === "") continue;
+          vals[role] = v;
+          if (String(v) === typeFieldName) nameRole = role;
+        }
+        if (nameRole >= 0) {
+          var summary = [];
+          for (var rk in vals) summary.push(rk + "=" + brief(vals[rk]).substring(0, 80));
+          log("フィールド " + typeFieldName + " の項目(深さ" + depth + ") nameRole=" + nameRole + " : " + summary.join(" | "));
+          for (var rk2 in vals) {
+            var its = itemsFromConfig(vals[rk2]);
+            if (its.length > 0) { log("値マップを読めた(AttributeFormModel role " + rk2 + "): " + its.length + "件"); found = its; return; }
+          }
+        }
+        if (depth < 4) { walk(idx, depth + 1); if (found.length > 0) return; }
+      }
+    }
+    walk(null, 0);
+    log("AttributeFormModel 調べた項目数=" + visited);
+    return found;
+  }
+
+  // 値マップを読む方法を順に試す。どれで読めたかをログに残す。
+  function readValueMap(layer, idx) {
+    var items = tryEditFormConfig(layer);
+    if (items.length > 0) return items;
+    items = tryAttributeFormModel(layer);
+    if (items.length > 0) return items;
+    // 参考: 既存データにある値(値マップではない)
+    try { log("参考 uniqueValues=" + brief(layer.uniqueValues(idx))); } catch (e) { log("uniqueValues 失敗: " + e); }
     return [];
   }
 
@@ -458,7 +543,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: "種別ポイント配置 設定 (v0.1)"
+    title: "種別ポイント配置 設定 (v0.2)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property var layerNames: []
@@ -553,6 +638,6 @@ Item {
 
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(stampButton);
-    log("プラグイン読み込み完了 v0.1");
+    log("プラグイン読み込み完了 v0.2");
   }
 }
