@@ -10,12 +10,12 @@ Author: motohirooya
 
 ## インストール
 
-1. Releases の各版に `pen-autosplit.zip` を添付している
+1. インストール用 zip はリポジトリの `dist/pen-autosplit.zip`
    (リポジトリの「Source code (zip)」は中にフォルダが1段入るため使えません。
    `main.qml` が zip の直下にある必要があります)
 2. QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れる
 
-   `https://github.com/motohirooya/qfield_plugins/releases/download/pen-autosplit-v0.1/pen-autosplit.zip`
+   `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-autosplit.zip`
 
 3. プラグインを有効にする
 
