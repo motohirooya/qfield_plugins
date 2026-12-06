@@ -9,7 +9,7 @@ QField 用プラグイン集。Author: motohirooya
 
 インストール: QField の 設定 → プラグイン →「URLからプラグインをインストール」に上のURLを入れる。
 
-今後の予定は [ROADMAP.md](ROADMAP.md) を参照。
+今後の予定は [Issues](https://github.com/motohirooya/qfield_plugins/issues) を参照。
 
 ## ライセンス
 
