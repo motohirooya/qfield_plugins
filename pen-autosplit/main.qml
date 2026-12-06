@@ -2,24 +2,23 @@
 // 名称: ペン自動確定 (Pen Auto Split)
 // Author: motohirooya
 // License: MIT
-// Version: 0.2 (デバッグ版)
+// Version: 0.3 (デバッグ版)
 // 対象: QField (iOS App Store 最新版で確認予定。実機未確認)
 //
 // 概要:
-//   タッチペンで地図上に手書きした線を、ペンを離してから一定時間
-//   (初期値 1.0 秒)たつと自動で LINE 地物として保存する。
-//   属性フォームは開かない。時間内にもう一度書き始めた場合は同じ線の続き、
-//   時間が過ぎてから書き始めた線は新しい地物になる。
+//   タッチペンで地図上に手書きした線を、ペンを離した瞬間に自動で LINE 地物として
+//   保存する。属性フォームは開かない。ペンを置くたびに新しい地物になるので、
+//   離して書き直しても前の線の終点と次の線の始点はつながらない。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      このプラグインの zip の URL を入れてインストールし、有効にする
 //   2. プロジェクトを開き、ツールバーのペンボタンを長押しして設定を開き、
-//      出力先レイヤと待ち時間を選ぶ
+//      出力先レイヤを選ぶ
 //   3. ペンボタンをタップしてペンモードをオンにし、ペンで線を書く
 //      (指では従来どおり地図を動かせる。ペンが認識されない場合は設定で
 //       「指でも描く」をオンにする。このときは地図を指で動かせない)
-//   4. もう一度タップするとオフ。未確定の線があればその場で確定する
+//   4. もう一度タップするとオフ
 //
 // 前提:
 //   - 出力先は LineString / MultiLineString のレイヤ(Z/M付きは 0 を補う)
@@ -28,6 +27,7 @@
 //     結果をデバッグログに出す
 //
 // 履歴:
+//   2026-12-06 v0.3 ペンを離した瞬間に確定する方式に変更(待ち時間の設定とタイマーを廃止)
 //   2026-12-06 v0.2 設定のレイヤ一覧が空になる不具合を修正(mapSettings.layers を使用)。
 //                   QFieldで使えない featureCount の件数ログを削除
 //   2026-12-06 v0.1 MITライセンスを明記(動作の変更なし)
@@ -50,14 +50,12 @@ Item {
   // ---- 設定 ----
   property bool penMode: false
   property bool acceptAllDevices: false   // true: 指でも描く
-  property real thresholdSec: 1.0         // ペンを離してから確定までの秒数
   property string targetLayerName: ""     // "" = QFieldで選択中のレイヤ
   property real minPixelStep: 2           // これより短い移動は頂点にしない(px)
 
   // ---- 作業中の線 ----
   // 各要素: { x, y (プロジェクトCRS), pt (QgsPoint), sx, sy (画面座標) }
   property var pendingVertices: []
-  property int strokeCount: 0             // 未確定の線に含まれるストローク数
 
   // ---- デバッグログ ----
   property var logLines: []
@@ -169,7 +167,7 @@ Item {
     log("地図中心=" + safe(function() { var c = mapCanvas.mapSettings.center; return c.x + ", " + c.y; }));
     log("出力先設定=" + (targetLayerName === "" ? "(選択中のレイヤ)" : targetLayerName));
     log(layerInfo(resolveLayer()));
-    log("待ち時間=" + thresholdSec + "秒 / 指でも描く=" + acceptAllDevices);
+    log("指でも描く=" + acceptAllDevices);
   }
 
   // ---- 座標変換 ----
@@ -198,11 +196,7 @@ Item {
   }
 
   function strokeStart(pos) {
-    var resumed = autoTimer.running;
-    autoTimer.stop();
-    strokeCount += 1;
-    log("ペン接地 (" + Math.round(pos.x) + ", " + Math.round(pos.y) + ")" +
-        (resumed ? " → 待ち時間内なので同じ線に続ける" : " → 新しい線"));
+    log("ペン接地 (" + Math.round(pos.x) + ", " + Math.round(pos.y) + ") → 新しい線");
     addVertex(pos, true);
     if (pendingVertices.length === 1) {
       var v = pendingVertices[0];
@@ -213,29 +207,17 @@ Item {
   function strokeMove(pos) { addVertex(pos, false); }
 
   function strokeEnd() {
-    log("ペン離す 頂点数=" + pendingVertices.length + " → " + thresholdSec + "秒後に確定");
-    autoTimer.interval = Math.max(100, Math.round(thresholdSec * 1000));
-    autoTimer.restart();
+    log("ペン離す 頂点数=" + pendingVertices.length + " → 確定");
+    commitPending();
   }
 
-  function discardPending() {
-    autoTimer.stop();
-    log("未確定の線を破棄 (頂点数=" + pendingVertices.length + ")");
-    pendingVertices = [];
-    strokeCount = 0;
-    previewCanvas.requestPaint();
-  }
-
-  // 未確定の線を地物として保存する。属性フォームは開かない。
+  // 1本分の線を地物として保存する(ペンを離した瞬間に呼ぶ)。属性フォームは開かない。
   function commitPending() {
-    autoTimer.stop();
     var verts = pendingVertices;
-    var strokes = strokeCount;
     pendingVertices = [];
-    strokeCount = 0;
     previewCanvas.requestPaint();
 
-    log("--- 確定処理 --- 頂点数=" + verts.length + " ストローク数=" + strokes);
+    log("--- 確定処理 --- 頂点数=" + verts.length);
     if (verts.length < 2) { log("頂点が2未満のため保存しない(タップのみ)"); return; }
 
     var layer = resolveLayer();
@@ -294,14 +276,6 @@ Item {
       log("保存処理で例外: " + e5);
       toast("保存処理でエラー(ログを確認)");
     }
-  }
-
-  // ---- タイマー: ペンを離してからの待ち時間 ----
-  Timer {
-    id: autoTimer
-    repeat: false
-    interval: 1000
-    onTriggered: plugin.commitPending()
   }
 
   // ---- 地図の上に重ねる入力層 ----
@@ -405,7 +379,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 440)
-    title: "ペン自動確定 設定 (v0.2)"
+    title: "ペン自動確定 設定 (v0.3)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property var layerNames: []
@@ -416,17 +390,14 @@ Item {
       layerCombo.model = model;
       var idx = plugin.targetLayerName === "" ? 0 : (layerNames.indexOf(plugin.targetLayerName) + 1);
       layerCombo.currentIndex = idx > 0 ? idx : 0;
-      thresholdField.text = String(plugin.thresholdSec);
       allDevicesCheck.checked = plugin.acceptAllDevices;
     }
 
     onAccepted: {
       plugin.targetLayerName = layerCombo.currentIndex <= 0 ? "" : layerNames[layerCombo.currentIndex - 1];
-      var v = parseFloat(String(thresholdField.text).replace(",", "."));
-      if (!isNaN(v) && v >= 0.2 && v <= 10) plugin.thresholdSec = v;
       plugin.acceptAllDevices = allDevicesCheck.checked;
       plugin.log("設定変更: 出力先=" + (plugin.targetLayerName === "" ? "(選択中)" : plugin.targetLayerName) +
-                 " 待ち時間=" + plugin.thresholdSec + " 指でも描く=" + plugin.acceptAllDevices);
+                 " 指でも描く=" + plugin.acceptAllDevices);
     }
 
     ColumnLayout {
@@ -436,14 +407,6 @@ Item {
       Label { text: "出力先レイヤ(線)" }
       ComboBox { id: layerCombo; Layout.fillWidth: true }
 
-      Label { text: "ペンを離してから確定までの秒数 (0.2〜10)" }
-      TextField {
-        id: thresholdField
-        Layout.fillWidth: true
-        inputMethodHints: Qt.ImhFormattedNumbersOnly
-        validator: DoubleValidator { bottom: 0.2; top: 10; decimals: 1; notation: DoubleValidator.StandardNotation }
-      }
-
       CheckBox {
         id: allDevicesCheck
         text: "指でも描く(ペンが認識されないとき用。地図を指で動かせなくなる)"
@@ -452,11 +415,6 @@ Item {
 
       RowLayout {
         Layout.fillWidth: true
-        Button {
-          text: "未確定の線を破棄"
-          Layout.fillWidth: true
-          onClicked: plugin.discardPending()
-        }
         Button {
           text: "デバッグログ"
           Layout.fillWidth: true
@@ -517,6 +475,6 @@ Item {
 
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(penButton);
-    log("プラグイン読み込み完了 v0.2");
+    log("プラグイン読み込み完了 v0.3");
   }
 }
