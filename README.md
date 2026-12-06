@@ -9,6 +9,8 @@ QField 用プラグイン集。Author: motohirooya
 
 インストール: QField の 設定 → プラグイン →「URLからプラグインをインストール」に上のURLを入れる。
 
+今後の予定は [ROADMAP.md](ROADMAP.md) を参照。
+
 ## ライセンス
 
 MIT License (LICENSE を参照)
