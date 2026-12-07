@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.1 (デバッグ版)
+// Version: 0.2 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -11,6 +11,7 @@
 //   属性フォームを開かずにそのまま地物として保存する。
 //   - ポイント: ペンが触れた最初の1点に点を置く(ペンが少し動いても1点だけ)
 //   - ライン : ペンを離した瞬間に線を確定する。次に書いた線は新しい地物になる
+//   - 範囲選択: ペンで囲んだ範囲と少しでも重なる地物を選択する(編集・削除は QField の機能で行う)
 //   種別フィールド(値マップ)を選ぶと、地図の左に種別ボタンが出て、選んだ値を書き込む。
 //   「(種別なし)」を選ぶと、種別ボタンを出さずに地物だけを作る。
 //
@@ -31,6 +32,8 @@
 //   - 設定は保存しない(QField を再起動すると初期値に戻る)
 //
 // 履歴:
+//   2026-12-08 v0.2 範囲選択モードを追加(#10)。ペンで囲んだ範囲と少しでも重なる地物を
+//                   QField の選択状態にする。QField の選択を操作する方法を実機で調べるデバッグ版
 //   2026-12-07 v0.1 新規作成(Pen Auto Split v1.0 と Point Stamp v1.0 を統合。デバッグログ付き)
 //                   出力先レイヤは選択必須(#8)、種別フィールドに「種別なし」を追加(#9)
 // ============================================================
@@ -57,8 +60,12 @@ Item {
   // items: 種別の一覧 / sel: 選んでいる種別の番号
   property var cfg: ({
     point: { layer: "", field: "", items: [], sel: -1 },
-    line:  { layer: "", field: "", items: [], sel: -1 }
+    line:  { layer: "", field: "", items: [], sel: -1 },
+    // 範囲選択: target "output"=最後に使った描画モードの出力先 / "layer"=layer で選んだレイヤ
+    select: { target: "output", layer: "", items: [], sel: -1, field: "" }
   })
+
+  property string lastDrawMode: "point"   // 範囲選択で「出力先」を使うときの元になるモード
 
   // 種別ボタンの表示用(今のモードの設定を写したもの)
   property var typeItems: []
@@ -87,7 +94,23 @@ Item {
     try { mainWindow.displayToast(msg); } catch (e) { log("toast失敗: " + e); }
   }
 
-  function modeLabel(m) { return m === "point" ? "ポイント" : (m === "line" ? "ライン" : "なし"); }
+  function modeLabel(m) {
+    return m === "point" ? "ポイント" : (m === "line" ? "ライン" : (m === "select" ? "範囲選択" : "なし"));
+  }
+
+  function safe(fn) {
+    try { var v = fn(); return (v === undefined || v === null) ? "n/a" : String(v); }
+    catch (e) { return "n/a (" + e + ")"; }
+  }
+
+  // オブジェクトのメンバー名のうち、正規表現に合うものをログに出す(デバッグ用)。
+  function dumpMembers(obj, re, label) {
+    try {
+      var ks = [];
+      for (var k in obj) if (re.test(k)) ks.push(k);
+      log(label + ": " + (ks.length ? ks.join(", ") : "(なし)"));
+    } catch (e) { log(label + " 列挙失敗: " + e); }
+  }
 
   // ---- WKB 型の判定 ----
   // 25D フラグを外し、千の位を除いた基本型(1=Point, 2=LineString, 4=MultiPoint, 5=MultiLineString)。
@@ -264,7 +287,7 @@ Item {
     var c = mode !== "" ? cfg[mode] : null;
     typeItems = c ? c.items : [];
     selectedIndex = c ? c.sel : -1;
-    showPalette = !!(c && c.field !== "");
+    showPalette = !!(c && mode !== "select" && c.field !== "");
   }
 
   // その形の種別一覧を読み直す(field が "" なら種別なし)。
@@ -292,6 +315,21 @@ Item {
       toast(modeLabel(m) + " オフ");
       return;
     }
+    if (m === "select") {
+      var sl = selectLayer();
+      if (!sl) {
+        mode = "";
+        syncPalette();
+        toast("範囲選択の対象レイヤを選んでください");
+        openSettings("select");
+        return;
+      }
+      mode = "select";
+      syncPalette();
+      log("範囲選択 オン 対象=" + sl.name + " (" + (cfg.select.target === "output" ? "出力先: " + modeLabel(lastDrawMode) : "選んだレイヤ") + ")");
+      toast("範囲選択 オン → " + sl.name);
+      return;
+    }
     var c = cfg[m];
     var layer = layerByName(c.layer);
     if (!layer) {
@@ -303,6 +341,7 @@ Item {
     }
     reloadTypes(m);
     mode = m;
+    lastDrawMode = m;
     syncPalette();
     log(modeLabel(m) + " オン 出力先=" + c.layer + " wkbType=" + safeWkb(layer) +
         " 種別=" + (c.field === "" ? "(種別なし)" : c.field + " " + c.items.length + "件"));
@@ -459,6 +498,95 @@ Item {
     saveFeature(layer, buildLineWkt(toLayerCrs(verts, layer), t));
   }
 
+  // ---- 範囲選択 ----
+  // 対象レイヤ。「出力先」なら最後に使った描画モードの出力先、「レイヤ」なら選んだレイヤ。
+  function selectLayer() {
+    if (cfg.select.target === "layer") return layerByName(cfg.select.layer);
+    return layerByName(cfg[lastDrawMode].layer);
+  }
+
+  // 地図に表示中のベクタレイヤ名の一覧(範囲選択の対象用)。
+  function vectorLayerNames() {
+    var names = [];
+    try {
+      var ls = mapCanvas.mapSettings.layers;
+      for (var i = 0; i < ls.length; i++) {
+        try { ls[i].wkbType(); names.push(ls[i].name); } catch (e) {}
+      }
+    } catch (e2) { log("mapSettings.layers 例外: " + e2); }
+    names.sort();
+    return names;
+  }
+
+  function lassoStart(pos) {
+    pendingVertices = [];
+    addVertex(pos, true);
+  }
+
+  function lassoMove(pos) { addVertex(pos, false); }
+
+  // ペンを離した瞬間に、始点と終点を結んで閉じた範囲で選択する。
+  function lassoEnd() {
+    var verts = pendingVertices;
+    pendingVertices = [];
+    previewCanvas.requestPaint();
+    if (verts.length < 3) { log("範囲の頂点が3未満のため何もしない"); return; }
+    var layer = selectLayer();
+    if (!layer) { toast("範囲選択の対象レイヤが見つかりません"); return; }
+    var lv = toLayerCrs(verts, layer);
+    var parts = [];
+    for (var i = 0; i < lv.length; i++) parts.push(lv[i].x + " " + lv[i].y);
+    parts.push(lv[0].x + " " + lv[0].y);
+    var wkt = "POLYGON((" + parts.join(", ") + "))";
+    var expr = "intersects($geometry, geom_from_wkt('" + wkt + "'))";
+    trySelect(layer, expr, verts.length);
+  }
+
+  // QField の選択状態にする方法を順に試し、結果をログに残す(デバッグ版)。
+  function trySelect(layer, expr, nVerts) {
+    log("--- 範囲選択 --- 対象=" + layer.name + " 頂点数=" + nVerts + " 式(先頭160字)=" + expr.substring(0, 160));
+    var re = /select|model|state|multi|feature|show|toggle|set|append|clear|count|open|visible/i;
+
+    // 1. QField の地物一覧(featureForm)とそのモデル
+    var ff = null;
+    try { ff = iface.findItemByObjectName("featureForm"); } catch (e) { log("featureForm 取得 例外: " + e); }
+    log("featureForm=" + (ff ? "あり" : "なし"));
+    if (ff) dumpMembers(ff, re, "featureForm のメンバー");
+    var model = null;
+    try { model = ff ? ff.model : null; } catch (e1) { log("featureForm.model 例外: " + e1); }
+    log("featureForm.model=" + (model ? "あり" : "なし"));
+    if (model) dumpMembers(model, re, "model のメンバー");
+
+    var listed = false;
+    if (model) {
+      try { model.setFeatures(layer, expr); listed = true; log("model.setFeatures(layer, 式) 成功"); }
+      catch (e2) { log("model.setFeatures(layer, 式) 失敗: " + e2); }
+      log("model 件数: count=" + safe(function() { return model.count; }) +
+          " rowCount=" + safe(function() { return model.rowCount(); }));
+    }
+    if (listed && ff) {
+      try { ff.state = "FeatureList"; log("featureForm.state → " + safe(function() { return ff.state; })); }
+      catch (e3) { log("featureForm.state 設定失敗: " + e3); }
+      try { ff.multiSelection = true; log("featureForm.multiSelection → " + safe(function() { return ff.multiSelection; })); }
+      catch (e4) { log("multiSelection 設定失敗: " + e4); }
+      var n = 0;
+      try { n = model.rowCount(); } catch (e5) {}
+      var done = 0;
+      for (var i = 0; i < n; i++) {
+        try { model.toggleSelectedItem(i); done++; }
+        catch (e6) { log("toggleSelectedItem(" + i + ") 失敗: " + e6); break; }
+      }
+      log("toggleSelectedItem 実行=" + done + "/" + n + " selectedCount=" + safe(function() { return model.selectedCount; }));
+    }
+
+    // 2. 参考: レイヤ自体の選択
+    try { layer.removeSelection(); log("layer.removeSelection 成功"); } catch (e7) { log("layer.removeSelection 失敗: " + e7); }
+    try { layer.selectByExpression(expr); log("layer.selectByExpression 成功"); } catch (e8) { log("layer.selectByExpression 失敗: " + e8); }
+    log("layer.selectedFeatureCount=" + safe(function() { return layer.selectedFeatureCount(); }));
+
+    toast("範囲選択: " + (listed ? safe(function() { return model.rowCount(); }) + "件(ログを確認)" : "一覧に出せませんでした(ログを確認)"));
+  }
+
   function toScreen(v) {
     try {
       var p = mapCanvas.mapSettings.coordinateToScreen(v.pt);
@@ -488,8 +616,9 @@ Item {
         ctx.reset();
         var vs = plugin.pendingVertices;
         if (vs.length < 1) return;
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "#ff3b30";
+        var isSel = plugin.mode === "select";
+        ctx.lineWidth = isSel ? 2 : 3;
+        ctx.strokeStyle = isSel ? "#007aff" : "#ff3b30";
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -498,6 +627,11 @@ Item {
           if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
         }
         if (vs.length === 1) { var p0 = plugin.toScreen(vs[0]); ctx.lineTo(p0.x + 0.1, p0.y); }
+        if (isSel && vs.length > 2) {
+          ctx.closePath();
+          ctx.fillStyle = "rgba(0, 122, 255, 0.15)";
+          ctx.fill();
+        }
         ctx.stroke();
       }
     }
@@ -521,6 +655,9 @@ Item {
         } else if (plugin.mode === "line") {
           if (active) plugin.strokeStart(centroid.pressPosition);
           else plugin.strokeEnd();
+        } else if (plugin.mode === "select") {
+          if (active) plugin.lassoStart(centroid.pressPosition);
+          else plugin.lassoEnd();
         }
       }
       onCentroidChanged: {
@@ -532,6 +669,8 @@ Item {
           }
         } else if (plugin.mode === "line") {
           plugin.strokeMove(centroid.position);
+        } else if (plugin.mode === "select") {
+          plugin.lassoMove(centroid.position);
         }
       }
     }
@@ -541,7 +680,7 @@ Item {
   Connections {
     target: plugin.mapCanvas ? plugin.mapCanvas.mapSettings : null
     ignoreUnknownSignals: true
-    function onExtentChanged() { if (plugin.mode === "line") previewCanvas.requestPaint(); }
+    function onExtentChanged() { if (plugin.mode === "line" || plugin.mode === "select") previewCanvas.requestPaint(); }
   }
 
   // ---- 種別ボタン(地図の左側)。「種別なし」のときは出さない ----
@@ -626,6 +765,16 @@ Item {
     onPressAndHold: plugin.openSettings("line")
   }
 
+  QfToolButton {
+    id: selectButton
+    iconSource: Qt.resolvedUrl("icon-select.svg")
+    iconColor: plugin.mode === "select" ? Theme.mainColor : "white"
+    bgcolor: plugin.mode === "select" ? "#ffffff" : Theme.darkGray
+    round: true
+    onClicked: plugin.toggleMode("select")
+    onPressAndHold: plugin.openSettings("select")
+  }
+
   function openSettings(m) {
     settingsDialog.editMode = m;
     settingsDialog.open();
@@ -638,7 +787,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.1)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.2)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -659,7 +808,18 @@ Item {
       fieldCombo.currentIndex = i >= 0 ? i + 1 : 0;
     }
 
+    property var allLayerNames: []
+
     onAboutToShow: {
+      if (editMode === "select") {
+        var sc = plugin.cfg.select;
+        targetCombo.currentIndex = sc.target === "layer" ? 1 : 0;
+        allLayerNames = plugin.vectorLayerNames();
+        selLayerCombo.model = ["(選んでください)"].concat(allLayerNames);
+        var si = allLayerNames.indexOf(sc.layer);
+        selLayerCombo.currentIndex = si >= 0 ? si + 1 : 0;
+        return;
+      }
       var c = plugin.cfg[editMode];
       layerNames = plugin.layerNamesFor(editMode);
       layerCombo.model = ["(選んでください)"].concat(layerNames);
@@ -669,6 +829,13 @@ Item {
     }
 
     onAccepted: {
+      if (editMode === "select") {
+        var sc = plugin.cfg.select;
+        sc.target = targetCombo.currentIndex === 1 ? "layer" : "output";
+        sc.layer = selLayerCombo.currentIndex > 0 ? allLayerNames[selLayerCombo.currentIndex - 1] : "";
+        plugin.log("設定変更(範囲選択): 対象=" + (sc.target === "output" ? "出力先(" + plugin.modeLabel(plugin.lastDrawMode) + ")" : (sc.layer || "未選択")));
+        return;
+      }
       var c = plugin.cfg[editMode];
       c.layer = layerCombo.currentIndex > 0 ? layerNames[layerCombo.currentIndex - 1] : "";
       c.field = fieldCombo.currentIndex > 0 ? fieldList[fieldCombo.currentIndex - 1] : "";
@@ -683,22 +850,38 @@ Item {
       anchors.fill: parent
       spacing: 8
 
-      Label { text: "出力先レイヤ(必須)" }
+      // 範囲選択の設定
+      Label { visible: settingsDialog.editMode === "select"; text: "対象レイヤ" }
+      ComboBox {
+        id: targetCombo
+        visible: settingsDialog.editMode === "select"
+        Layout.fillWidth: true
+        model: ["出力先レイヤ(最後に使ったポイント/ライン)", "レイヤを選ぶ"]
+      }
+      ComboBox {
+        id: selLayerCombo
+        visible: settingsDialog.editMode === "select" && targetCombo.currentIndex === 1
+        Layout.fillWidth: true
+      }
+
+      // ポイント/ラインの設定
+      Label { visible: settingsDialog.editMode !== "select"; text: "出力先レイヤ(必須)" }
       ComboBox {
         id: layerCombo
+        visible: settingsDialog.editMode !== "select"
         Layout.fillWidth: true
         onActivated: settingsDialog.refreshFields(currentIndex, plugin.cfg[settingsDialog.editMode].field)
       }
       Label {
-        visible: settingsDialog.layerNames.length === 0
+        visible: settingsDialog.editMode !== "select" && settingsDialog.layerNames.length === 0
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: "red"
         text: "表示中の" + plugin.modeLabel(settingsDialog.editMode) + "レイヤがありません。"
       }
 
-      Label { text: "種別フィールド(値マップ)" }
-      ComboBox { id: fieldCombo; Layout.fillWidth: true }
+      Label { visible: settingsDialog.editMode !== "select"; text: "種別フィールド(値マップ)" }
+      ComboBox { id: fieldCombo; visible: settingsDialog.editMode !== "select"; Layout.fillWidth: true }
 
       Button {
         text: "デバッグログ"
@@ -755,6 +938,7 @@ Item {
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(pointButton);
     iface.addItemToPluginsToolbar(lineButton);
-    log("プラグイン読み込み完了 v0.1");
+    iface.addItemToPluginsToolbar(selectButton);
+    log("プラグイン読み込み完了 v0.2");
   }
 }
