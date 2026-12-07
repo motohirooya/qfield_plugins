@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.2 (デバッグ版)
+// Version: 0.3 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -11,6 +11,7 @@
 //   属性フォームを開かずにそのまま地物として保存する。
 //   - ポイント: ペンが触れた最初の1点に点を置く(ペンが少し動いても1点だけ)
 //   - ライン : ペンを離した瞬間に線を確定する。次に書いた線は新しい地物になる
+//   - ポリゴン: ペンを離した瞬間に始点と終点を結んで確定する。自己交差していれば保存しない
 //   - 範囲選択: ペンで囲んだ範囲と少しでも重なる地物を選択する(編集・削除は QField の機能で行う)
 //   種別フィールド(値マップ)を選ぶと、地図の左に種別ボタンが出て、選んだ値を書き込む。
 //   「(種別なし)」を選ぶと、種別ボタンを出さずに地物だけを作る。
@@ -25,13 +26,16 @@
 //   4. ペンで描く(指では従来どおり地図を動かせる)
 //
 // 前提:
-//   - ポイントの出力先は Point / MultiPoint、ラインは LineString / MultiLineString
+//   - ポイントの出力先は Point / MultiPoint、ラインは LineString / MultiLineString、
+//     ポリゴンは Polygon / MultiPolygon
 //     (Z/M付きは 0 を補う)
 //   - 他の属性は入力しないので、NOT NULL などの制約は既定値で満たしておくこと
 //   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる(実機未確認)
 //   - 設定は保存しない(QField を再起動すると初期値に戻る)
 //
 // 履歴:
+//   2026-12-08 v0.3 ポリゴンモードを追加(#3)。ペンを離した瞬間に始点と終点を結んで確定する。
+//                   自己交差している形は保存せずエラーを通知する
 //   2026-12-08 v0.2 範囲選択モードを追加(#10)。ペンで囲んだ範囲と少しでも重なる地物を
 //                   QField の選択状態にする。QField の選択を操作する方法を実機で調べるデバッグ版
 //   2026-12-07 v0.1 新規作成(Pen Auto Split v1.0 と Point Stamp v1.0 を統合。デバッグログ付き)
@@ -61,6 +65,7 @@ Item {
   property var cfg: ({
     point: { layer: "", field: "", items: [], sel: -1 },
     line:  { layer: "", field: "", items: [], sel: -1 },
+    polygon: { layer: "", field: "", items: [], sel: -1 },
     // 範囲選択: target "output"=最後に使った描画モードの出力先 / "layer"=layer で選んだレイヤ
     select: { target: "output", layer: "", items: [], sel: -1, field: "" }
   })
@@ -95,7 +100,8 @@ Item {
   }
 
   function modeLabel(m) {
-    return m === "point" ? "ポイント" : (m === "line" ? "ライン" : (m === "select" ? "範囲選択" : "なし"));
+    return m === "point" ? "ポイント" : m === "line" ? "ライン" : m === "polygon" ? "ポリゴン" :
+           m === "select" ? "範囲選択" : "なし";
   }
 
   function safe(fn) {
@@ -129,10 +135,13 @@ Item {
     if (n >= 0x80000000) return false;
     return n >= 2000;
   }
-  // その形のレイヤか(point: 1/4, line: 2/5)
+  // その形のレイヤか(point: 1/4, line: 2/5, polygon: 3/6)
   function wkbMatches(m, t) {
     var b = wkbBase(t);
-    return m === "point" ? (b === 1 || b === 4) : (b === 2 || b === 5);
+    if (m === "point") return b === 1 || b === 4;
+    if (m === "line") return b === 2 || b === 5;
+    if (m === "polygon") return b === 3 || b === 6;
+    return false;
   }
 
   function coordText(x, y, t) {
@@ -164,6 +173,54 @@ Item {
     var body = "(" + parts.join(", ") + ")";
     return wkbBase(t) === 5 ? ("MULTILINESTRING" + wkbTag(t) + " (" + body + ")")
                             : ("LINESTRING" + wkbTag(t) + " " + body);
+  }
+
+  // ポリゴンの WKT。始点を末尾に足して閉じる。Multi のレイヤには MULTIPOLYGON。
+  function buildPolygonWkt(verts, t) {
+    var parts = [];
+    for (var i = 0; i < verts.length; i++) parts.push(coordText(verts[i].x, verts[i].y, t));
+    parts.push(coordText(verts[0].x, verts[0].y, t));
+    var ring = "((" + parts.join(", ") + "))";
+    return wkbBase(t) === 6 ? ("MULTIPOLYGON" + wkbTag(t) + " (" + ring + ")")
+                            : ("POLYGON" + wkbTag(t) + " " + ring);
+  }
+
+  // ---- 自己交差の判定 ----
+  // 頂点 [{x,y}] を始点と終点を結んで閉じた輪とみなし、隣り合わない辺どうしが
+  // 交わる(接する・重なるも含む)なら true。始点と終点を結ぶ辺も調べる。
+  function segOrient(ax, ay, bx, by, cx, cy) {
+    var v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    return v > 0 ? 1 : (v < 0 ? -1 : 0);
+  }
+  function onSegment(ax, ay, bx, by, cx, cy) {
+    return Math.min(ax, bx) <= cx && cx <= Math.max(ax, bx) &&
+           Math.min(ay, by) <= cy && cy <= Math.max(ay, by);
+  }
+  function segmentsIntersect(p1, p2, p3, p4) {
+    var d1 = segOrient(p3.x, p3.y, p4.x, p4.y, p1.x, p1.y);
+    var d2 = segOrient(p3.x, p3.y, p4.x, p4.y, p2.x, p2.y);
+    var d3 = segOrient(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    var d4 = segOrient(p1.x, p1.y, p2.x, p2.y, p4.x, p4.y);
+    if (d1 !== d2 && d3 !== d4 && d1 !== 0 && d2 !== 0 && d3 !== 0 && d4 !== 0) return true;
+    if (d1 === 0 && onSegment(p3.x, p3.y, p4.x, p4.y, p1.x, p1.y)) return true;
+    if (d2 === 0 && onSegment(p3.x, p3.y, p4.x, p4.y, p2.x, p2.y)) return true;
+    if (d3 === 0 && onSegment(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)) return true;
+    if (d4 === 0 && onSegment(p1.x, p1.y, p2.x, p2.y, p4.x, p4.y)) return true;
+    return false;
+  }
+  // 戻り値: 交わる辺の番号 [i, j](無ければ null)
+  function findSelfIntersection(verts) {
+    var n = verts.length;
+    if (n < 4) return null;
+    for (var i = 0; i < n; i++) {
+      var a1 = verts[i], a2 = verts[(i + 1) % n];
+      for (var j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;   // 始点を共有する隣の辺
+        var b1 = verts[j], b2 = verts[(j + 1) % n];
+        if (segmentsIntersect(a1, a2, b1, b2)) return [i, j];
+      }
+    }
+    return null;
   }
 
   // ---- レイヤ ----
@@ -486,16 +543,32 @@ Item {
     pendingVertices = [];
     previewCanvas.requestPaint();
     if (lineIgnored) { lineIgnored = false; return; }
-    if (verts.length < 2) return;   // タップだけなら保存しない
-    if (cfg.line.field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
+    var isPoly = mode === "polygon";
+    if (verts.length < (isPoly ? 3 : 2)) {   // タップや短すぎる線は保存しない
+      if (isPoly && verts.length > 0) toast("ポリゴンには3点以上が必要です");
+      return;
+    }
+    if (cfg[mode].field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
       toast("種別が読めていません(長押しで設定)");
       return;
+    }
+    if (isPoly) {
+      // 画面座標で判定する(地図の座標系によらず、見たままの形で判定するため)
+      var sv = [];
+      for (var k = 0; k < verts.length; k++) sv.push({ x: verts[k].sx, y: verts[k].sy });
+      var hit = findSelfIntersection(sv);
+      if (hit) {
+        log("自己交差あり: 辺 " + hit[0] + " と 辺 " + hit[1] + " (頂点数=" + verts.length + ")");
+        toast("自己交差しているため保存しませんでした");
+        return;
+      }
     }
     var layer = currentLayer();
     if (!layer) return;
     var t = 0;
     try { t = layer.wkbType(); } catch (e) {}
-    saveFeature(layer, buildLineWkt(toLayerCrs(verts, layer), t));
+    var lv = toLayerCrs(verts, layer);
+    saveFeature(layer, isPoly ? buildPolygonWkt(lv, t) : buildLineWkt(lv, t));
   }
 
   // ---- 範囲選択 ----
@@ -627,9 +700,10 @@ Item {
           if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
         }
         if (vs.length === 1) { var p0 = plugin.toScreen(vs[0]); ctx.lineTo(p0.x + 0.1, p0.y); }
-        if (isSel && vs.length > 2) {
+        var isPolyMode = plugin.mode === "polygon";
+        if ((isSel || isPolyMode) && vs.length > 2) {
           ctx.closePath();
-          ctx.fillStyle = "rgba(0, 122, 255, 0.15)";
+          ctx.fillStyle = isSel ? "rgba(0, 122, 255, 0.15)" : "rgba(255, 59, 48, 0.15)";
           ctx.fill();
         }
         ctx.stroke();
@@ -652,7 +726,7 @@ Item {
           } else {
             overlay.waitingFirst = false;
           }
-        } else if (plugin.mode === "line") {
+        } else if (plugin.mode === "line" || plugin.mode === "polygon") {
           if (active) plugin.strokeStart(centroid.pressPosition);
           else plugin.strokeEnd();
         } else if (plugin.mode === "select") {
@@ -667,7 +741,7 @@ Item {
             var p = centroid.position;
             if (p && !(p.x === 0 && p.y === 0)) { overlay.waitingFirst = false; plugin.stampAt(p); }
           }
-        } else if (plugin.mode === "line") {
+        } else if (plugin.mode === "line" || plugin.mode === "polygon") {
           plugin.strokeMove(centroid.position);
         } else if (plugin.mode === "select") {
           plugin.lassoMove(centroid.position);
@@ -680,7 +754,7 @@ Item {
   Connections {
     target: plugin.mapCanvas ? plugin.mapCanvas.mapSettings : null
     ignoreUnknownSignals: true
-    function onExtentChanged() { if (plugin.mode === "line" || plugin.mode === "select") previewCanvas.requestPaint(); }
+    function onExtentChanged() { if (plugin.mode !== "" && plugin.mode !== "point") previewCanvas.requestPaint(); }
   }
 
   // ---- 種別ボタン(地図の左側)。「種別なし」のときは出さない ----
@@ -766,6 +840,16 @@ Item {
   }
 
   QfToolButton {
+    id: polygonButton
+    iconSource: Qt.resolvedUrl("icon-polygon.svg")
+    iconColor: plugin.mode === "polygon" ? Theme.mainColor : "white"
+    bgcolor: plugin.mode === "polygon" ? "#ffffff" : Theme.darkGray
+    round: true
+    onClicked: plugin.toggleMode("polygon")
+    onPressAndHold: plugin.openSettings("polygon")
+  }
+
+  QfToolButton {
     id: selectButton
     iconSource: Qt.resolvedUrl("icon-select.svg")
     iconColor: plugin.mode === "select" ? Theme.mainColor : "white"
@@ -787,7 +871,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.2)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.3)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -856,7 +940,7 @@ Item {
         id: targetCombo
         visible: settingsDialog.editMode === "select"
         Layout.fillWidth: true
-        model: ["出力先レイヤ(最後に使ったポイント/ライン)", "レイヤを選ぶ"]
+        model: ["出力先レイヤ(最後に使ったポイント/ライン/ポリゴン)", "レイヤを選ぶ"]
       }
       ComboBox {
         id: selLayerCombo
@@ -938,7 +1022,8 @@ Item {
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(pointButton);
     iface.addItemToPluginsToolbar(lineButton);
+    iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.2");
+    log("プラグイン読み込み完了 v0.3");
   }
 }
