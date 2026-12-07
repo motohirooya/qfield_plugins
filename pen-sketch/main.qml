@@ -1,0 +1,760 @@
+// ============================================================
+// 名称: Pen Sketch
+// Author: motohirooya
+// License: MIT
+// Version: 0.1 (デバッグ版)
+// 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
+//
+// 概要:
+//   Pen Auto Split(ペンで線)と Point Stamp(ペンで点)を統合したプラグイン。
+//   ツールバーの「ポイント」「ライン」ボタンでモードを選び、ペンで地図に描くと、
+//   属性フォームを開かずにそのまま地物として保存する。
+//   - ポイント: ペンが触れた最初の1点に点を置く(ペンが少し動いても1点だけ)
+//   - ライン : ペンを離した瞬間に線を確定する。次に書いた線は新しい地物になる
+//   種別フィールド(値マップ)を選ぶと、地図の左に種別ボタンが出て、選んだ値を書き込む。
+//   「(種別なし)」を選ぶと、種別ボタンを出さずに地物だけを作る。
+//
+// 使い方:
+//   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
+//      このプラグインの zip の URL を入れてインストールし、有効にする
+//   2. ポイント/ラインのボタンを長押しして、その形の出力先レイヤ(必須)と
+//      種別フィールド(値マップのあるフィールド、または「種別なし」)を選ぶ
+//   3. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
+//      別の形のボタンを押すと切り替わる
+//   4. ペンで描く(指では従来どおり地図を動かせる)
+//
+// 前提:
+//   - ポイントの出力先は Point / MultiPoint、ラインは LineString / MultiLineString
+//     (Z/M付きは 0 を補う)
+//   - 他の属性は入力しないので、NOT NULL などの制約は既定値で満たしておくこと
+//   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる(実機未確認)
+//   - 設定は保存しない(QField を再起動すると初期値に戻る)
+//
+// 履歴:
+//   2026-12-07 v0.1 新規作成(Pen Auto Split v1.0 と Point Stamp v1.0 を統合。デバッグログ付き)
+//                   出力先レイヤは選択必須(#8)、種別フィールドに「種別なし」を追加(#9)
+// ============================================================
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import org.qfield
+import org.qgis
+import Theme
+
+Item {
+  id: plugin
+
+  property var mainWindow: iface.mainWindow()
+  property var mapCanvas: iface.mapCanvas()
+
+  // ---- モード ----
+  // "" = オフ / "point" / "line"
+  property string mode: ""
+
+  // ---- 形ごとの設定(保存しない) ----
+  // layer: 出力先レイヤ名(""=未選択) / field: 種別フィールド名(""=種別なし)
+  // items: 種別の一覧 / sel: 選んでいる種別の番号
+  property var cfg: ({
+    point: { layer: "", field: "", items: [], sel: -1 },
+    line:  { layer: "", field: "", items: [], sel: -1 }
+  })
+
+  // 種別ボタンの表示用(今のモードの設定を写したもの)
+  property var typeItems: []
+  property int selectedIndex: -1
+  property bool showPalette: false   // 種別フィールドがある(「種別なし」でない)モードのとき true
+
+  property real minPixelStep: 2   // ラインで、これより短い移動は頂点にしない(px)
+
+  // ---- 書いている線 ----
+  // 各要素: { x, y (プロジェクトCRS), pt (QgsPoint), sx, sy (画面座標) }
+  property var pendingVertices: []
+
+  // ---- デバッグログ ----
+  property var logLines: []
+
+  function log(msg) {
+    var d = new Date();
+    var ts = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" +
+             ("0" + d.getSeconds()).slice(-2) + "." + ("00" + d.getMilliseconds()).slice(-3);
+    logLines.push(ts + " " + msg);
+    if (logLines.length > 400) logLines.splice(0, logLines.length - 400);
+    try { iface.logMessage("[PenSketch] " + msg); } catch (e) {}
+  }
+
+  function toast(msg) {
+    try { mainWindow.displayToast(msg); } catch (e) { log("toast失敗: " + e); }
+  }
+
+  function modeLabel(m) { return m === "point" ? "ポイント" : (m === "line" ? "ライン" : "なし"); }
+
+  // ---- WKB 型の判定 ----
+  // 25D フラグを外し、千の位を除いた基本型(1=Point, 2=LineString, 4=MultiPoint, 5=MultiLineString)。
+  function wkbBase(t) {
+    var n = Number(t);
+    if (n >= 0x80000000) n -= 0x80000000;
+    return n % 1000;
+  }
+  function wkbHasZ(t) {
+    var n = Number(t);
+    if (n >= 0x80000000) return true;
+    return (n >= 1000 && n < 2000) || n >= 3000;
+  }
+  function wkbHasM(t) {
+    var n = Number(t);
+    if (n >= 0x80000000) return false;
+    return n >= 2000;
+  }
+  // その形のレイヤか(point: 1/4, line: 2/5)
+  function wkbMatches(m, t) {
+    var b = wkbBase(t);
+    return m === "point" ? (b === 1 || b === 4) : (b === 2 || b === 5);
+  }
+
+  function coordText(x, y, t) {
+    var s = x + " " + y;
+    if (wkbHasZ(t)) s += " 0";
+    if (wkbHasM(t)) s += " 0";
+    return s;
+  }
+  function wkbTag(t) {
+    var z = wkbHasZ(t), m = wkbHasM(t);
+    if (z && m) return " ZM";
+    if (z) return " Z";
+    if (m) return " M";
+    return "";
+  }
+
+  // 1点の WKT。Multi のレイヤには MULTIPOINT、Z/M 付きには 0 を補う。
+  function buildPointWkt(x, y, t) {
+    var c = coordText(x, y, t);
+    return wkbBase(t) === 4 ? ("MULTIPOINT" + wkbTag(t) + " ((" + c + "))")
+                            : ("POINT" + wkbTag(t) + " (" + c + ")");
+  }
+
+  // 線の WKT。Multi のレイヤには MULTILINESTRING、Z/M 付きには 0 を補う。
+  // (Z/M やMultiが合わないと addFeature が成功を返しても入らない例があったため)
+  function buildLineWkt(verts, t) {
+    var parts = [];
+    for (var i = 0; i < verts.length; i++) parts.push(coordText(verts[i].x, verts[i].y, t));
+    var body = "(" + parts.join(", ") + ")";
+    return wkbBase(t) === 5 ? ("MULTILINESTRING" + wkbTag(t) + " (" + body + ")")
+                            : ("LINESTRING" + wkbTag(t) + " " + body);
+  }
+
+  // ---- レイヤ ----
+  function layerByName(name) {
+    if (!name) return null;
+    try {
+      var ls = qgisProject.mapLayersByName(name);
+      if (ls && ls.length > 0) return ls[0];
+    } catch (e) { log("mapLayersByName 例外: " + e); }
+    return null;
+  }
+
+  // 地図に表示中の、その形のレイヤ名の一覧。
+  // (qgisProject.mapLayers() は QField では関数として使えなかったため、mapSettings.layers を使う)
+  function layerNamesFor(m) {
+    var names = [];
+    try {
+      var ls = mapCanvas.mapSettings.layers;
+      for (var i = 0; i < ls.length; i++) {
+        try { if (wkbMatches(m, ls[i].wkbType())) names.push(ls[i].name); } catch (e) {}
+      }
+    } catch (e2) { log("mapSettings.layers 例外: " + e2); }
+    names.sort();
+    return names;
+  }
+
+  function fieldNames(layer) {
+    try {
+      var n = layer.fields.names;
+      var arr = [];
+      for (var k = 0; k < n.length; k++) arr.push(String(n[k]));
+      return arr;
+    } catch (e) { log("layer.fields.names 失敗: " + e); }
+    return [];
+  }
+
+  // ---- 値マップの読み取り ----
+  // 値マップの設定 map は、[{説明: 値}, ...] の配列か {説明: 値} の形。
+  // QGIS の NULL を表す特別な値は除く。
+  function parseValueMap(map) {
+    var items = [];
+    var NULLV = "{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}";
+    function addPair(desc, val) {
+      if (String(val) === NULLV) return;
+      items.push({ label: String(desc), value: String(val) });
+    }
+    if (map === undefined || map === null) return items;
+    if (map.length !== undefined && typeof map !== "string") {
+      for (var i = 0; i < map.length; i++) {
+        var e = map[i];
+        for (var k in e) addPair(k, e[k]);
+      }
+    } else {
+      for (var k2 in map) addPair(k2, map[k2]);
+    }
+    return items;
+  }
+
+  // QField の属性フォーム用モデル(AttributeFormModel)から、値マップのあるフィールドを集める。
+  // (layer.editorWidgetSetup は QField では関数として使えず、editFormConfig も空だったため)
+  // 役割(role)の番号は版で変わるかもしれないので決め打ちにせず、
+  // 各項目の値のうち「フィールド名」「"ValueMap"」「map を持つ設定」を探して判定する。
+  // 戻り値: { フィールド名: [種別...], ... }
+  property var formModelObj: null
+
+  function scanValueMaps(layer) {
+    var result = {};
+    if (!layer) return result;
+    var names = fieldNames(layer);
+    var am = formModelObj;
+    if (!am) {
+      try {
+        am = Qt.createQmlObject("import QtQuick\nimport org.qfield\nAttributeFormModel { featureModel: FeatureModel {} }", plugin, "formModel");
+        formModelObj = am;
+      } catch (e) { log("AttributeFormModel 作成失敗: " + e); return result; }
+    }
+    try {
+      if (am.featureModel.currentLayer !== layer) am.featureModel.currentLayer = layer;
+    } catch (e1) { log("FeatureModel に currentLayer を設定できない: " + e1); return result; }
+
+    var visited = 0;
+    function walk(parentIdx, depth) {
+      var n = 0;
+      try { n = parentIdx ? am.rowCount(parentIdx) : am.rowCount(); } catch (e2) { return; }
+      for (var r = 0; r < n && visited < 300; r++) {
+        var idx = null;
+        try { idx = parentIdx ? am.index(r, 0, parentIdx) : am.index(r, 0); } catch (e3) { continue; }
+        visited++;
+        var fname = null, isValueMap = false, cfgItems = [];
+        for (var role = 256; role <= 330; role++) {
+          var v;
+          try { v = am.data(idx, role); } catch (e4) { continue; }
+          if (v === undefined || v === null || v === "") continue;
+          if (typeof v === "string") {
+            if (v === "ValueMap") isValueMap = true;
+            else if (fname === null && names.indexOf(v) >= 0) fname = v;
+          } else if (typeof v === "object" && cfgItems.length === 0) {
+            try { if (v.map !== undefined) cfgItems = parseValueMap(v.map); } catch (e5) {}
+          }
+        }
+        if (fname !== null && isValueMap && cfgItems.length > 0 && result[fname] === undefined) {
+          result[fname] = cfgItems;
+        }
+        if (depth < 4) walk(idx, depth + 1);
+      }
+    }
+    walk(null, 0);
+    var found = [];
+    for (var f in result) found.push(f + "(" + result[f].length + "件)");
+    log("値マップのあるフィールド(" + safeName(layer) + "): " + (found.length ? found.join(", ") : "なし") + " / 調べた項目=" + visited);
+    return result;
+  }
+
+  function safeName(layer) {
+    try { return layer ? layer.name : "なし"; } catch (e) { return "?"; }
+  }
+
+  // ---- モードの切り替え ----
+  // 種別ボタンの表示を、今のモードの設定に合わせる。
+  function syncPalette() {
+    var c = mode !== "" ? cfg[mode] : null;
+    typeItems = c ? c.items : [];
+    selectedIndex = c ? c.sel : -1;
+    showPalette = !!(c && c.field !== "");
+  }
+
+  // その形の種別一覧を読み直す(field が "" なら種別なし)。
+  function reloadTypes(m) {
+    var c = cfg[m];
+    c.items = [];
+    c.sel = -1;
+    if (c.field !== "") {
+      var maps = scanValueMaps(layerByName(c.layer));
+      c.items = maps[c.field] || [];
+      c.sel = c.items.length > 0 ? 0 : -1;
+      if (c.items.length === 0) log(modeLabel(m) + ": フィールド " + c.field + " の値マップが読めない");
+    }
+    if (m === mode) syncPalette();
+  }
+
+  // ボタンを押したとき。同じ形ならオフ、違えば切り替え。出力先が未選択なら設定を開く(#8)。
+  function toggleMode(m) {
+    pendingVertices = [];
+    previewCanvas.requestPaint();
+    if (mode === m) {
+      mode = "";
+      syncPalette();
+      log(modeLabel(m) + " オフ");
+      toast(modeLabel(m) + " オフ");
+      return;
+    }
+    var c = cfg[m];
+    var layer = layerByName(c.layer);
+    if (!layer) {
+      mode = "";
+      syncPalette();
+      toast(modeLabel(m) + "の出力先レイヤを選んでください");
+      openSettings(m);
+      return;
+    }
+    reloadTypes(m);
+    mode = m;
+    syncPalette();
+    log(modeLabel(m) + " オン 出力先=" + c.layer + " wkbType=" + safeWkb(layer) +
+        " 種別=" + (c.field === "" ? "(種別なし)" : c.field + " " + c.items.length + "件"));
+    toast(modeLabel(m) + " オン → " + c.layer +
+          (c.field === "" ? "" : " / " + c.field + " " + c.items.length + "件"));
+  }
+
+  function safeWkb(layer) {
+    try { return String(layer.wkbType()); } catch (e) { return "n/a"; }
+  }
+
+  function selectType(i) {
+    selectedIndex = i;
+    if (mode !== "") cfg[mode].sel = i;
+    log("種別選択: " + (typeItems[i] ? typeItems[i].label : i));
+  }
+
+  // ---- 保存 ----
+  // 種別ボタンの上か(ボタン操作が下の地図にも届くことがあるため、そこでは描かない)
+  function onPalette(pos) {
+    return palette.visible && pos.x >= palette.x && pos.x <= palette.x + palette.width &&
+           pos.y >= palette.y && pos.y <= palette.y + palette.height;
+  }
+
+  // 今のモードの出力先レイヤ。形が合わなければ null。
+  function currentLayer() {
+    if (mode === "") return null;
+    var layer = layerByName(cfg[mode].layer);
+    if (!layer) { toast("出力先レイヤが見つかりません: " + cfg[mode].layer); return null; }
+    var t = 0;
+    try { t = layer.wkbType(); } catch (e) {}
+    if (!wkbMatches(mode, t)) { toast("出力先の形が合いません: " + layer.name); return null; }
+    return layer;
+  }
+
+  // プロジェクトCRSの点 [{x,y,pt}] を、レイヤCRSに変換する(違うときだけ)。
+  function toLayerCrs(verts, layer) {
+    try {
+      var pc = mapCanvas.mapSettings.destinationCrs, lc = layer.crs;
+      if (pc.authid === lc.authid) return verts;
+      var out = [];
+      for (var i = 0; i < verts.length; i++) {
+        var rp = GeometryUtils.reprojectPoint(verts[i].pt, pc, lc);
+        out.push({ x: rp.x, y: rp.y });
+      }
+      log("CRS変換 " + pc.authid + " → " + lc.authid);
+      return out;
+    } catch (e) {
+      log("CRS変換に失敗(未変換のまま): " + e);
+      toast("注意: CRSが違うため位置がずれる可能性があります");
+      return verts;
+    }
+  }
+
+  // WKT から地物を作って保存する。種別フィールドがあれば値を書き込む。属性フォームは開かない。
+  function saveFeature(layer, wkt) {
+    var c = cfg[mode];
+    var item = (c.field !== "" && selectedIndex >= 0 && selectedIndex < typeItems.length) ? typeItems[selectedIndex] : null;
+    log("--- 保存 --- " + modeLabel(mode) + " " + layer.name + " 種別=" + (item ? item.label + "(" + item.value + ")" : "なし") +
+        " WKT(先頭120字)=" + wkt.substring(0, 120));
+    try {
+      layer.startEditing();
+      var geom = GeometryUtils.createGeometryFromWkt(wkt);
+      var feature = FeatureUtils.createFeature(layer, geom);
+      if (item) {
+        var fidx = -1;
+        try { fidx = feature.fields.names.indexOf(c.field); } catch (e1) {}
+        if (fidx < 0) fidx = fieldNames(layer).indexOf(c.field);
+        if (fidx >= 0) log("setAttribute=" + feature.setAttribute(fidx, item.value));
+        else log("種別フィールドが見つからない: " + c.field);
+      }
+      log("addFeature=" + LayerUtils.addFeature(layer, feature));
+      var committed = layer.commitChanges();
+      log("commitChanges=" + committed);
+      if (!committed) {
+        var errs = "";
+        try { errs = layer.commitErrors(); } catch (e2) {}
+        log("commitErrors=" + errs);
+        try { layer.rollBack(); } catch (e3) {}
+        toast("保存に失敗しました");
+        return;
+      }
+      try { layer.triggerRepaint(); } catch (e4) {}
+    } catch (e5) {
+      log("保存処理で例外: " + e5);
+      toast("保存でエラーが起きました");
+    }
+  }
+
+  function screenToMap(pos) {
+    try { return mapCanvas.mapSettings.screenToCoordinate(Qt.point(pos.x, pos.y)); }
+    catch (e) { log("screenToCoordinate 例外: " + e); return null; }
+  }
+
+  // ---- ポイント ----
+  function stampAt(pos) {
+    if (onPalette(pos)) return;
+    if (cfg.point.field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
+      toast("種別が読めていません(長押しで設定)");
+      return;
+    }
+    var layer = currentLayer();
+    if (!layer) return;
+    var pt = screenToMap(pos);
+    if (!pt) return;
+    var c = toLayerCrs([{ x: pt.x, y: pt.y, pt: pt }], layer)[0];
+    var t = 0;
+    try { t = layer.wkbType(); } catch (e) {}
+    saveFeature(layer, buildPointWkt(c.x, c.y, t));
+  }
+
+  // ---- ライン ----
+  // 画面座標 (0, 0) は位置が取れなかったときの値として捨てる。
+  property bool lineIgnored: false   // 種別ボタンの上で書き始めた線は無視する
+
+  function addVertex(pos, force) {
+    if (!pos || isNaN(pos.x) || isNaN(pos.y)) return;
+    if (pos.x === 0 && pos.y === 0) return;
+    var n = pendingVertices.length;
+    if (!force && n > 0) {
+      var last = pendingVertices[n - 1];
+      var dx = pos.x - last.sx, dy = pos.y - last.sy;
+      if (dx * dx + dy * dy < minPixelStep * minPixelStep) return;
+    }
+    var pt = screenToMap(pos);
+    if (!pt) return;
+    pendingVertices.push({ x: pt.x, y: pt.y, pt: pt, sx: pos.x, sy: pos.y });
+    previewCanvas.requestPaint();
+  }
+
+  function strokeStart(pos) {
+    pendingVertices = [];
+    lineIgnored = !!(pos && onPalette(pos));
+    if (!lineIgnored) addVertex(pos, true);
+  }
+
+  function strokeMove(pos) { if (!lineIgnored) addVertex(pos, false); }
+
+  // ペンを離した瞬間に確定する。
+  function strokeEnd() {
+    var verts = pendingVertices;
+    pendingVertices = [];
+    previewCanvas.requestPaint();
+    if (lineIgnored) { lineIgnored = false; return; }
+    if (verts.length < 2) return;   // タップだけなら保存しない
+    if (cfg.line.field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
+      toast("種別が読めていません(長押しで設定)");
+      return;
+    }
+    var layer = currentLayer();
+    if (!layer) return;
+    var t = 0;
+    try { t = layer.wkbType(); } catch (e) {}
+    saveFeature(layer, buildLineWkt(toLayerCrs(verts, layer), t));
+  }
+
+  function toScreen(v) {
+    try {
+      var p = mapCanvas.mapSettings.coordinateToScreen(v.pt);
+      if (p && !isNaN(p.x)) return p;
+    } catch (e) {}
+    return Qt.point(v.sx, v.sy);
+  }
+
+  // ---- 地図の上に重ねる入力層 ----
+  Item {
+    id: overlay
+    parent: plugin.mapCanvas
+    anchors.fill: parent
+    z: 1000
+    visible: plugin.mode !== ""
+    enabled: plugin.mode !== ""
+
+    // ポイントで、触れた位置が (0, 0) のときは最初の移動点を待つ
+    property bool waitingFirst: false
+
+    // 書いている線のプレビュー。地図座標で持っているので、地図を動かしても追従する。
+    Canvas {
+      id: previewCanvas
+      anchors.fill: parent
+      onPaint: {
+        var ctx = getContext("2d");
+        ctx.reset();
+        var vs = plugin.pendingVertices;
+        if (vs.length < 1) return;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ff3b30";
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        for (var i = 0; i < vs.length; i++) {
+          var p = plugin.toScreen(vs[i]);
+          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        }
+        if (vs.length === 1) { var p0 = plugin.toScreen(vs[0]); ctx.lineTo(p0.x + 0.1, p0.y); }
+        ctx.stroke();
+      }
+    }
+
+    // ペンだけを受け取る。指(タッチ)は受け取らないので地図を動かせる。
+    DragHandler {
+      id: penHandler
+      target: null
+      dragThreshold: 0
+      acceptedDevices: PointerDevice.Stylus
+      grabPermissions: PointerHandler.CanTakeOverFromAnything
+      onActiveChanged: {
+        if (plugin.mode === "point") {
+          if (active) {
+            var p = centroid.pressPosition;
+            if (p && !(p.x === 0 && p.y === 0)) { overlay.waitingFirst = false; plugin.stampAt(p); }
+            else overlay.waitingFirst = true;
+          } else {
+            overlay.waitingFirst = false;
+          }
+        } else if (plugin.mode === "line") {
+          if (active) plugin.strokeStart(centroid.pressPosition);
+          else plugin.strokeEnd();
+        }
+      }
+      onCentroidChanged: {
+        if (!active) return;
+        if (plugin.mode === "point") {
+          if (overlay.waitingFirst) {
+            var p = centroid.position;
+            if (p && !(p.x === 0 && p.y === 0)) { overlay.waitingFirst = false; plugin.stampAt(p); }
+          }
+        } else if (plugin.mode === "line") {
+          plugin.strokeMove(centroid.position);
+        }
+      }
+    }
+  }
+
+  // 地図が動いたらプレビューを描き直す
+  Connections {
+    target: plugin.mapCanvas ? plugin.mapCanvas.mapSettings : null
+    ignoreUnknownSignals: true
+    function onExtentChanged() { if (plugin.mode === "line") previewCanvas.requestPaint(); }
+  }
+
+  // ---- 種別ボタン(地図の左側)。「種別なし」のときは出さない ----
+  Rectangle {
+    id: palette
+    parent: plugin.mapCanvas
+    z: 1001
+    visible: plugin.showPalette
+    x: 8
+    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+    width: 150
+    height: Math.min(paletteColumn.implicitHeight + 16, parent ? parent.height - 160 : 600)
+    radius: 8
+    color: "#cc222222"
+
+    Flickable {
+      anchors.fill: parent
+      anchors.margins: 8
+      contentHeight: paletteColumn.implicitHeight
+      clip: true
+
+      Column {
+        id: paletteColumn
+        width: parent.width
+        spacing: 6
+
+        Label {
+          visible: plugin.typeItems.length === 0
+          width: parent.width
+          wrapMode: Text.WordWrap
+          color: "white"
+          text: "種別が読めません。ボタン長押しで設定を確認してください"
+        }
+
+        Repeater {
+          model: plugin.typeItems.length
+          delegate: Rectangle {
+            width: paletteColumn.width
+            height: 44
+            radius: 6
+            color: index === plugin.selectedIndex ? Theme.mainColor : "#555555"
+            border.color: "white"
+            border.width: index === plugin.selectedIndex ? 2 : 0
+            Text {
+              anchors.fill: parent
+              anchors.margins: 4
+              text: plugin.typeItems[index] ? plugin.typeItems[index].label : ""
+              color: "white"
+              font.pixelSize: 15
+              font.bold: index === plugin.selectedIndex
+              elide: Text.ElideRight
+              verticalAlignment: Text.AlignVCenter
+              horizontalAlignment: Text.AlignHCenter
+            }
+            TapHandler {
+              onTapped: plugin.selectType(index)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---- ツールバーボタン: タップでモード切り替え、長押しで設定 ----
+  QfToolButton {
+    id: pointButton
+    iconSource: Qt.resolvedUrl("icon-point.svg")
+    iconColor: plugin.mode === "point" ? Theme.mainColor : "white"
+    bgcolor: plugin.mode === "point" ? "#ffffff" : Theme.darkGray
+    round: true
+    onClicked: plugin.toggleMode("point")
+    onPressAndHold: plugin.openSettings("point")
+  }
+
+  QfToolButton {
+    id: lineButton
+    iconSource: Qt.resolvedUrl("icon-line.svg")
+    iconColor: plugin.mode === "line" ? Theme.mainColor : "white"
+    bgcolor: plugin.mode === "line" ? "#ffffff" : Theme.darkGray
+    round: true
+    onClicked: plugin.toggleMode("line")
+    onPressAndHold: plugin.openSettings("line")
+  }
+
+  function openSettings(m) {
+    settingsDialog.editMode = m;
+    settingsDialog.open();
+  }
+
+  // ---- 設定ダイアログ(形ごと) ----
+  Dialog {
+    id: settingsDialog
+    parent: plugin.mainWindow.contentItem
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent ? parent.width - 40 : 400, 460)
+    title: plugin.modeLabel(editMode) + "の設定 (v0.1)"
+    standardButtons: Dialog.Ok | Dialog.Cancel
+
+    property string editMode: "point"
+    property var layerNames: []
+    property var fieldList: []
+
+    // 選んだレイヤで、値マップのあるフィールドの一覧を作る(先頭は「種別なし」)。
+    function refreshFields(layerIndex, preferField) {
+      var layer = layerIndex > 0 ? plugin.layerByName(layerNames[layerIndex - 1]) : null;
+      var maps = plugin.scanValueMaps(layer);
+      var list = [];
+      for (var f in maps) list.push(f);
+      var order = layer ? plugin.fieldNames(layer) : [];
+      list.sort(function(a, b) { return order.indexOf(a) - order.indexOf(b); });
+      fieldList = list;
+      fieldCombo.model = ["(種別なし)"].concat(list);
+      var i = list.indexOf(preferField);
+      fieldCombo.currentIndex = i >= 0 ? i + 1 : 0;
+    }
+
+    onAboutToShow: {
+      var c = plugin.cfg[editMode];
+      layerNames = plugin.layerNamesFor(editMode);
+      layerCombo.model = ["(選んでください)"].concat(layerNames);
+      var li = layerNames.indexOf(c.layer);
+      layerCombo.currentIndex = li >= 0 ? li + 1 : 0;
+      refreshFields(layerCombo.currentIndex, c.field);
+    }
+
+    onAccepted: {
+      var c = plugin.cfg[editMode];
+      c.layer = layerCombo.currentIndex > 0 ? layerNames[layerCombo.currentIndex - 1] : "";
+      c.field = fieldCombo.currentIndex > 0 ? fieldList[fieldCombo.currentIndex - 1] : "";
+      plugin.log("設定変更(" + plugin.modeLabel(editMode) + "): 出力先=" + (c.layer || "未選択") +
+                 " 種別=" + (c.field || "(種別なし)"));
+      plugin.reloadTypes(editMode);
+      // 出力先を外したモードが動いていたら止める
+      if (c.layer === "" && plugin.mode === editMode) { plugin.mode = ""; plugin.syncPalette(); }
+    }
+
+    ColumnLayout {
+      anchors.fill: parent
+      spacing: 8
+
+      Label { text: "出力先レイヤ(必須)" }
+      ComboBox {
+        id: layerCombo
+        Layout.fillWidth: true
+        onActivated: settingsDialog.refreshFields(currentIndex, plugin.cfg[settingsDialog.editMode].field)
+      }
+      Label {
+        visible: settingsDialog.layerNames.length === 0
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        color: "red"
+        text: "表示中の" + plugin.modeLabel(settingsDialog.editMode) + "レイヤがありません。"
+      }
+
+      Label { text: "種別フィールド(値マップ)" }
+      ComboBox { id: fieldCombo; Layout.fillWidth: true }
+
+      Button {
+        text: "デバッグログ"
+        Layout.fillWidth: true
+        onClicked: { settingsDialog.close(); debugDialog.open(); }
+      }
+    }
+  }
+
+  // ---- デバッグログ表示 ----
+  Dialog {
+    id: debugDialog
+    parent: plugin.mainWindow.contentItem
+    modal: true
+    anchors.centerIn: parent
+    width: parent ? parent.width - 30 : 400
+    height: parent ? parent.height - 80 : 500
+    title: "デバッグログ"
+    standardButtons: Dialog.Close
+
+    onAboutToShow: logArea.text = plugin.logLines.join("\n")
+
+    ColumnLayout {
+      anchors.fill: parent
+      spacing: 6
+
+      ScrollView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        TextArea {
+          id: logArea
+          readOnly: true
+          selectByMouse: true
+          wrapMode: TextEdit.WrapAnywhere
+          font.pixelSize: 11
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        Button {
+          text: "全てコピー"
+          Layout.fillWidth: true
+          onClicked: { logArea.selectAll(); logArea.copy(); logArea.deselect(); plugin.toast("コピーしました"); }
+        }
+        Button {
+          text: "消去"
+          Layout.fillWidth: true
+          onClicked: { plugin.logLines = []; logArea.text = ""; }
+        }
+      }
+    }
+  }
+
+  Component.onCompleted: {
+    iface.addItemToPluginsToolbar(pointButton);
+    iface.addItemToPluginsToolbar(lineButton);
+    log("プラグイン読み込み完了 v0.1");
+  }
+}
