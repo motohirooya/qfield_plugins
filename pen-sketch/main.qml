@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.0
+// Version: 1.1 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,9 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.1  範囲選択の不具合を修正(実機の画面収録より): 地物の一覧が0件で開いたままだと、
+//                    次に囲んでも0件になっていた。選択し直す前に一覧を空にして閉じる。
+//                    ペンで軽く触れたら選択を解除して一覧を閉じる。0件のときも一覧を閉じる(デバッグ版)
 //   2026-12-09 v1.0  通常版。調査用の細かいログ(メンバー一覧、レイヤ一覧、範囲選択の内部状態、指の位置など)を削除。
 //                    デバッグログの画面は、現場での不具合調査用に共通の設定に残す
 //   2026-12-09 v0.20 画面が小さいとき(スマートフォン)は、ツールをオンにしたら自動で折りたたむ
@@ -903,7 +906,7 @@ Item {
     var verts = pendingVertices;
     pendingVertices = [];
     previewCanvas.requestPaint();
-    if (verts.length < 3) { log("範囲の頂点が3未満のため何もしない"); return; }
+    if (verts.length < 3) { clearSelection("触れただけ"); return; }
     // 画面上で小さすぎる範囲(ペンが軽く触れただけ)は無視する。一覧はそのまま残す
     var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
     var sv = [];
@@ -912,7 +915,7 @@ Item {
       minY = Math.min(minY, verts[q].sy); maxY = Math.max(maxY, verts[q].sy);
       sv.push({ x: verts[q].sx, y: verts[q].sy });
     }
-    if (maxX - minX < 15 && maxY - minY < 15) { log("範囲が小さすぎるため無視 (" + Math.round(maxX - minX) + "x" + Math.round(maxY - minY) + "px)"); return; }
+    if (maxX - minX < 15 && maxY - minY < 15) { clearSelection("小さい範囲 " + Math.round(maxX - minX) + "x" + Math.round(maxY - minY) + "px"); return; }
     var hit = findSelfIntersection(sv);
     if (hit) log("範囲が自己交差 → make_valid で補正");
     var layer = selectLayer();
@@ -927,32 +930,68 @@ Item {
     trySelect(layer, expr, verts.length);
   }
 
-  // QField の地物一覧に範囲内の地物を出し、すべて選択状態にする。
-  // (featureForm.model の setFeatures / clearSelection / toggleSelectedItem を使う。実機で確認済み)
-  function trySelect(layer, expr, nVerts) {
+  function featureFormAndModel() {
     var ff = null, model = null;
     try { ff = iface.findItemByObjectName("featureForm"); model = ff ? ff.model : null; }
     catch (e) { log("featureForm 取得 例外: " + e); }
+    return { ff: ff, model: model };
+  }
+
+  // 地物の一覧を空にして閉じる(選択の解除)。
+  // 一覧が0件で開いたままだと、次の setFeatures が0件になることがあった(v1.0 の実機)。
+  function resetFeatureForm(fm, why) {
+    var ff = fm.ff, model = fm.model;
+    log("一覧を閉じる(" + why + "): 前 state=" + safe(function() { return ff.state; }) +
+        " count=" + safe(function() { return model.count; }) +
+        " selected=" + safe(function() { return model.selectedCount; }) +
+        " multi=" + safe(function() { return ff.multiSelection; }));
+    try { model.clearSelection(); } catch (e1) { log("clearSelection 失敗: " + e1); }
+    try { ff.multiSelection = false; } catch (e2) { log("multiSelection=false 失敗: " + e2); }
+    try { model.clear(); } catch (e3) { log("model.clear 失敗: " + e3); }
+    try { ff.state = "Hidden"; } catch (e4) { log("state=Hidden 失敗: " + e4); }
+    log("一覧を閉じた後: state=" + safe(function() { return ff.state; }) + " count=" + safe(function() { return model.count; }));
+  }
+
+  // ペンで軽く触れたとき: 選択を解除して一覧を閉じる
+  function clearSelection(why) {
+    var fm = featureFormAndModel();
+    if (fm.ff && fm.model) resetFeatureForm(fm, why);
+  }
+
+  // QField の地物一覧に範囲内の地物を出し、すべて選択状態にする。
+  // (featureForm.model の setFeatures / clearSelection / toggleSelectedItem を使う。実機で確認済み)
+  function trySelect(layer, expr, nVerts) {
+    var fm = featureFormAndModel();
+    var ff = fm.ff, model = fm.model;
+    if (!ff || !model) { toast(tl("一覧に出せませんでした(ログを確認)", "could not list features (see log)")); return; }
+    // 前の一覧を空にして閉じてから選び直す
+    resetFeatureForm(fm, "選び直し");
     var listed = false;
-    if (model) {
-      try { model.setFeatures(layer, expr); listed = true; }
-      catch (e2) { log("範囲選択: setFeatures 失敗: " + e2); }
-    }
+    try { model.setFeatures(layer, expr); listed = true; }
+    catch (e2) { log("範囲選択: setFeatures 失敗: " + e2); }
     var n = 0;
-    if (listed && ff) {
-      try { ff.state = "FeatureList"; } catch (e3) { log("featureForm.state 設定失敗: " + e3); }
-      try { ff.multiSelection = true; } catch (e4) { log("multiSelection 設定失敗: " + e4); }
-      // 前回の選択が残っていると toggleSelectedItem で逆に外れるので、先に全部外す
-      try { model.clearSelection(); } catch (e45) { log("clearSelection 失敗: " + e45); }
-      try { n = model.rowCount(); } catch (e5) {}
-      for (var i = 0; i < n; i++) {
-        try { model.toggleSelectedItem(i); }
-        catch (e6) { log("toggleSelectedItem(" + i + ") 失敗: " + e6); break; }
-      }
+    try { n = model.rowCount(); } catch (e5) {}
+    log("範囲選択: " + layer.name + " 頂点数=" + nVerts + " → setFeatures 後 count=" + safe(function() { return model.count; }) + " rowCount=" + n);
+    if (!listed) {
+      toast(tl("一覧に出せませんでした(ログを確認)", "could not list features (see log)"));
+      return;
     }
-    log("範囲選択: " + layer.name + " 頂点数=" + nVerts + " → " + (listed ? n + "件" : "一覧に出せない"));
-    toast(tl("範囲選択: ", "Select: ") + (listed ? n + tl("件", " features")
-                                         : tl("一覧に出せませんでした(ログを確認)", "could not list features (see log)")));
+    if (n === 0) {
+      // 0件なら一覧は出さない
+      resetFeatureForm(fm, "0件");
+      toast(tl("範囲選択: 0件", "Select: 0 features"));
+      return;
+    }
+    try { ff.state = "FeatureList"; } catch (e3) { log("featureForm.state 設定失敗: " + e3); }
+    try { ff.multiSelection = true; } catch (e4) { log("multiSelection 設定失敗: " + e4); }
+    // 前回の選択が残っていると toggleSelectedItem で逆に外れるので、先に全部外す
+    try { model.clearSelection(); } catch (e45) { log("clearSelection 失敗: " + e45); }
+    for (var i = 0; i < n; i++) {
+      try { model.toggleSelectedItem(i); }
+      catch (e6) { log("toggleSelectedItem(" + i + ") 失敗: " + e6); break; }
+    }
+    log("範囲選択: 選択 " + safe(function() { return model.selectedCount; }) + "/" + n + " state=" + safe(function() { return ff.state; }));
+    toast(tl("範囲選択: ", "Select: ") + n + tl("件", " features"));
   }
 
   function toScreen(v) {
@@ -1384,7 +1423,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.0)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.1)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1496,7 +1535,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.0");
+    log("プラグイン読み込み完了 v1.1");
     detectLanguage();
     initStore();
     loadGlobal();
