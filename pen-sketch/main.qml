@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.4 (デバッグ版)
+// Version: 1.5 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.5  共通の設定のチェックボックスの説明が画面幅で切れていたので、短くして補足を下の行に分ける
 //   2026-12-09 v1.4  シンボルの絵は共通の設定のチェックボックスでオン/オフ(初期値オフ)。
 //                    全部の種別の絵が取れたときは、種別ボタンを絵だけにして横幅を狭くする(デバッグ版)
 //   2026-12-09 v1.3  種別ボタンにシンボルの絵を出す(#6 を試す)。QField の凡例のモデルから、
@@ -1525,7 +1526,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.4)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.5)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1578,7 +1579,18 @@ Item {
         id: symbolsCheck
         visible: !commonDialog.firstRun
         Layout.fillWidth: true
-        text: plugin.tl("種別ボタンにシンボルの絵を出す(凡例でレイヤを開いておく)", "Show symbols on type buttons (expand the layer in the legend)")
+        text: plugin.tl("種別ボタンに絵を出す", "Show symbols on type buttons")
+      }
+      // 補足は折り返して表示する(チェックボックスの文字は折り返せず、スマートフォンで切れるため)
+      Label {
+        visible: !commonDialog.firstRun
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        opacity: 0.8
+        text: plugin.tl("凡例のシンボルを使います。凡例で出力先レイヤを開いておいてください。全部の種別に絵があれば、絵だけの細いボタンになります。",
+                       "Uses the legend symbols. Expand the output layer in the legend. If every type has a symbol, the buttons show symbols only.")
       }
       Button {
         text: plugin.tl("入力方法をリセット(初回の設定画面に戻す)", "Reset input method (show the first-run screen)")
@@ -1650,7 +1662,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.4");
+    log("プラグイン読み込み完了 v1.5");
     detectLanguage();
     initStore();
     loadGlobal();
