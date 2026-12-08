@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.12 (デバッグ版)
+// Version: 0.13 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,10 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.13 - ペンの線が数点で切れる不具合を修正(実機ログより): v0.11 で他の操作への横取りを
+//                     許したため、描画中に QField 側に横取りされていた。横取りは指が2本触れているときだけ許す
+//                   - 初めて使うとき(入力方法が未設定のとき)は、先に共通の設定画面を出す
+//                   - 折りたたみボタンの三角の印を、左右中央の下側に移し、ツールの絵のときにも付ける
 //   2026-12-08 v0.12 - ペンで描けなくなる不具合を修正(実機ログより): 離した後にも canceled が届き、
 //                     「2本指の操作」の印が次の線に残っていた。canceled では印を付けず、
 //                     印は描き始めの時点の指の本数で決め直す
@@ -106,6 +110,8 @@ Item {
   property bool expanded: true            // ツールのボタンを開いているか
   property string inputMode: "auto"       // "auto" / "pen"(ペンのみ) / "finger"(指でも描く)
   property bool penSeen: false            // この端末でペンが使われたことがあるか
+  property bool inputModeSet: false       // 入力方法を一度でも設定したか(未設定なら初回の設定画面を出す)
+  property string pendingStart: ""        // 初回の設定画面の後にオンにするツール
   // 指でも描けるか
   property bool fingerAllowed: inputMode === "finger" || (inputMode === "auto" && !penSeen)
 
@@ -421,9 +427,11 @@ Item {
   }
   function loadGlobal() {
     expanded = storeGetGlobal("expanded", "true") !== "false";
-    inputMode = storeGetGlobal("inputMode", "auto");
+    var im = storeGetGlobal("inputMode", "");
+    inputModeSet = im !== "";
+    inputMode = im !== "" ? im : "auto";
     penSeen = storeGetGlobal("penSeen", "false") === "true";
-    log("共通の設定: 入力方法=" + inputModeLabel(inputMode) + " ペン検出=" + (penSeen ? "済" : "未") +
+    log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + " ペン検出=" + (penSeen ? "済" : "未") +
         " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
   }
   function setExpanded(v) {
@@ -591,6 +599,13 @@ Item {
 
   // ボタンを押したとき。同じ形ならオフ、違えば切り替え。出力先が未選択なら設定を開く(#8)。
   function toggleMode(m) {
+    // 初めて使うときは、先に入力方法を決めてもらう
+    if (!inputModeSet && mode !== m) {
+      pendingStart = m;
+      commonDialog.firstRun = true;
+      commonDialog.open();
+      return;
+    }
     ensureLoaded();
     pendingVertices = [];
     previewCanvas.requestPaint();
@@ -983,8 +998,11 @@ Item {
       target: null
       dragThreshold: 0
       acceptedDevices: plugin.fingerAllowed ? PointerDevice.AllDevices : PointerDevice.Stylus
-      // 2本指の地図操作(ピンチなど)に横取りされるのを許す
-      grabPermissions: PointerHandler.CanTakeOverFromAnything | PointerHandler.ApprovesTakeOverByAnything
+      // 横取りは、指が2本触れているとき(2本指の地図操作)だけ許す。
+      // 常に許すと、ペンで描いている途中に QField 側に横取りされて線が切れる(v0.12 の実機ログ)
+      grabPermissions: overlay.touchCount >= 2
+                       ? (PointerHandler.CanTakeOverFromAnything | PointerHandler.ApprovesTakeOverByAnything)
+                       : PointerHandler.CanTakeOverFromAnything
       onActiveChanged: {
         if (active) {
           var p = centroid.pressPosition;
@@ -1106,9 +1124,10 @@ Item {
   // 閉じている間も、オンのツールが分かるようにそのツールの絵にして色を付ける
   QfToolButton {
     id: menuButton
-    // 開いているときは「▲」、閉じているときは「▼」付きの専用の絵。閉じていてツールがオンならそのツールの絵
+    // 下側中央に三角の印。開いているときは「▲」、閉じているときは「▼」。
+    // 閉じていてツールがオンなら、そのツールの絵に「▼」
     iconSource: Qt.resolvedUrl(plugin.expanded ? "icon-menu-open.svg"
-                               : (plugin.mode === "" ? "icon-menu-closed.svg" : "icon-" + plugin.mode + ".svg"))
+                               : (plugin.mode === "" ? "icon-menu-closed.svg" : "icon-menu-" + plugin.mode + ".svg"))
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
@@ -1176,7 +1195,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.12)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.13)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1303,8 +1322,10 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: "Pen Sketch 共通の設定 (v0.12)"
+    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.13)"
     standardButtons: Dialog.Ok | Dialog.Cancel
+
+    property bool firstRun: false   // 初めて使うときに出した場合 true
 
     onAboutToShow: {
       inputCombo.currentIndex = plugin.inputMode === "pen" ? 1 : (plugin.inputMode === "finger" ? 2 : 0);
@@ -1312,14 +1333,29 @@ Item {
     onAccepted: {
       var v = inputCombo.currentIndex === 1 ? "pen" : (inputCombo.currentIndex === 2 ? "finger" : "auto");
       plugin.inputMode = v;
+      plugin.inputModeSet = true;
       plugin.storeSetGlobal("inputMode", v);
       plugin.log("共通の設定変更: 入力方法=" + plugin.inputModeLabel(v) + " → 指で描く=" + (plugin.fingerAllowed ? "可" : "不可"));
+      firstRun = false;
+      // 初回の設定画面の後は、押したツールをそのままオンにする
+      if (plugin.pendingStart !== "") {
+        var m = plugin.pendingStart;
+        plugin.pendingStart = "";
+        Qt.callLater(function() { plugin.toggleMode(m); });
+      }
     }
+    onRejected: { firstRun = false; plugin.pendingStart = ""; }
 
     ColumnLayout {
       anchors.fill: parent
       spacing: 8
 
+      Label {
+        visible: commonDialog.firstRun
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: "はじめに、描き方を選んでください。あとから折りたたみボタンの長押しで変えられます。"
+      }
       Label { text: "入力方法" }
       ComboBox {
         id: inputCombo
@@ -1333,10 +1369,18 @@ Item {
         text: "この端末のペン検出: " + (plugin.penSeen ? "済(自動ではペンのみ)" : "未(自動では指でも描ける)")
       }
       Button {
-        text: "ペン検出をリセット"
+        text: "ペン検出と入力方法をリセット(初回の設定画面に戻す)"
         Layout.fillWidth: true
-        enabled: plugin.penSeen
-        onClicked: { plugin.penSeen = false; plugin.storeSetGlobal("penSeen", "false"); plugin.log("ペン検出をリセット"); }
+        visible: !commonDialog.firstRun
+        onClicked: {
+          plugin.penSeen = false;
+          plugin.storeSetGlobal("penSeen", "false");
+          plugin.inputModeSet = false;
+          plugin.inputMode = "auto";
+          plugin.storeSetGlobal("inputMode", "");
+          plugin.log("ペン検出と入力方法をリセット");
+          commonDialog.reject();
+        }
       }
       Button {
         text: "デバッグログ"
@@ -1396,7 +1440,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.12");
+    log("プラグイン読み込み完了 v0.13");
     initStore();
     loadGlobal();
   }
