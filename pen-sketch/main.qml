@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.4 (デバッグ版)
+// Version: 0.5 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -31,9 +31,12 @@
 //     (Z/M付きは 0 を補う)
 //   - 他の属性は入力しないので、NOT NULL などの制約は既定値で満たしておくこと
 //   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる(実機未確認)
-//   - 設定は保存しない(QField を再起動すると初期値に戻る)
+//   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.5 - 出力先が未選択で設定を開いたとき、OK でそのツールをオンにする
+//                   - 各ツールの出力先レイヤ・種別フィールド・選んだ種別をプロジェクトごとに記憶する
+//                   - 非表示のレイヤも選択肢に出す(QField の凡例のモデルから読む)。選んだら表示をオンにする
 //   2026-12-08 v0.4 範囲選択の不具合を修正(実機ログより):
 //                   - 前回の選択が残り、toggleSelectedItem で逆に選択が外れることがあった → 先に clearSelection
 //                   - 自己交差した範囲だと intersects が 0件になることがあった → make_valid() で範囲を補正
@@ -64,13 +67,13 @@ Item {
   // "" = オフ / "point" / "line"
   property string mode: ""
 
-  // ---- 形ごとの設定(保存しない) ----
+  // ---- 形ごとの設定(プロジェクトごとに記憶する) ----
   // layer: 出力先レイヤ名(""=未選択) / field: 種別フィールド名(""=種別なし)
-  // items: 種別の一覧 / sel: 選んでいる種別の番号
+  // typeValue: 最後に選んだ種別の値 / items: 種別の一覧 / sel: 選んでいる種別の番号
   property var cfg: ({
-    point: { layer: "", field: "", items: [], sel: -1 },
-    line:  { layer: "", field: "", items: [], sel: -1 },
-    polygon: { layer: "", field: "", items: [], sel: -1 },
+    point: { layer: "", field: "", typeValue: "", items: [], sel: -1 },
+    line:  { layer: "", field: "", typeValue: "", items: [], sel: -1 },
+    polygon: { layer: "", field: "", typeValue: "", items: [], sel: -1 },
     // 範囲選択: target "output"=最後に使った描画モードの出力先 / "layer"=layer で選んだレイヤ
     select: { target: "output", layer: "", items: [], sel: -1, field: "" }
   })
@@ -238,18 +241,203 @@ Item {
     return null;
   }
 
-  // 地図に表示中の、その形のレイヤ名の一覧。
-  // (qgisProject.mapLayers() は QField では関数として使えなかったため、mapSettings.layers を使う)
+  function brief(v) {
+    try {
+      if (v === undefined) return "undefined";
+      if (v === null) return "null";
+      var t = (typeof v === "object") ? JSON.stringify(v) : String(v);
+      if (t === undefined) t = String(v);
+      return t.length > 80 ? t.substring(0, 80) + "…" : t;
+    } catch (e) { return "(" + typeof v + ")"; }
+  }
+
+  // ---- レイヤ一覧(非表示のレイヤも含む) ----
+  // qgisProject.mapLayers() は QField では関数として使えず、mapSettings.layers は表示中のレイヤだけなので、
+  // QField の凡例のモデル(dashBoard.layerTree)から集める。読めなければ表示中のレイヤだけを使う。
+  // 戻り値: [{ name, layer, row }]
+  property bool treeDumped: false
+
+  function layerTreeModel() {
+    try {
+      var db = iface.findItemByObjectName("dashBoard");
+      if (db && db.layerTree) return db.layerTree;
+      log("dashBoard.layerTree が取れない (dashBoard=" + (db ? "あり" : "なし") + ")");
+    } catch (e) { log("layerTree 取得 例外: " + e); }
+    return null;
+  }
+
+  function allVectorLayers() {
+    var out = [], seen = {};
+    var tm = layerTreeModel();
+    if (tm) {
+      if (!treeDumped) dumpMembers(tm, /visib|layer|set|find|count|data|index|row/i, "layerTree のメンバー");
+      var n = 0;
+      try { n = tm.rowCount(); } catch (e) { log("layerTree.rowCount 失敗: " + e); }
+      for (var r = 0; r < n; r++) {
+        var idx = null;
+        try { idx = tm.index(r, 0); } catch (e1) { continue; }
+        var lyr = null, dump = [];
+        for (var role = 256; role <= 300; role++) {
+          var v;
+          try { v = tm.data(idx, role); } catch (e2) { continue; }
+          if (v === undefined || v === null || v === "") continue;
+          if (!treeDumped && r < 3) dump.push(role + "=" + brief(v));
+          if (lyr === null && typeof v === "object") {
+            try { if (typeof v.wkbType === "function") { v.wkbType(); lyr = v; } } catch (e3) {}
+          }
+        }
+        if (!treeDumped && r < 3) log("layerTree 行" + r + ": " + dump.join(" | "));
+        if (lyr) {
+          var nm = String(lyr.name);
+          if (!seen[nm]) { seen[nm] = true; out.push({ name: nm, layer: lyr, row: r }); }
+        }
+      }
+      if (!treeDumped) log("layerTree 行数=" + n + " / ベクタレイヤ=" + out.length + ": " + out.map(function(o) { return o.name; }).join(", "));
+      treeDumped = true;
+    }
+    if (out.length === 0) {
+      log("凡例から読めないので表示中のレイヤだけを使う");
+      try {
+        var ls = mapCanvas.mapSettings.layers;
+        for (var i = 0; i < ls.length; i++) {
+          try { ls[i].wkbType(); out.push({ name: String(ls[i].name), layer: ls[i], row: -1 }); } catch (e4) {}
+        }
+      } catch (e5) { log("mapSettings.layers 例外: " + e5); }
+    }
+    out.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
+    return out;
+  }
+
+  // その形のレイヤ名の一覧(非表示も含む)。
   function layerNamesFor(m) {
     var names = [];
+    var all = allVectorLayers();
+    for (var i = 0; i < all.length; i++) {
+      try { if (wkbMatches(m, all[i].layer.wkbType())) names.push(all[i].name); } catch (e) {}
+    }
+    return names;
+  }
+
+  // 地図に表示中か
+  function isLayerVisible(layer) {
     try {
       var ls = mapCanvas.mapSettings.layers;
-      for (var i = 0; i < ls.length; i++) {
-        try { if (wkbMatches(m, ls[i].wkbType())) names.push(ls[i].name); } catch (e) {}
-      }
-    } catch (e2) { log("mapSettings.layers 例外: " + e2); }
-    names.sort();
-    return names;
+      for (var i = 0; i < ls.length; i++) if (ls[i] === layer || String(ls[i].name) === String(layer.name)) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  // 選択肢の表示名(非表示のレイヤには印を付ける)
+  function layerLabels(names) {
+    var out = [];
+    for (var i = 0; i < names.length; i++) {
+      var l = layerByName(names[i]);
+      out.push(names[i] + (l && !isLayerVisible(l) ? "(非表示)" : ""));
+    }
+    return out;
+  }
+
+  // 非表示のレイヤを表示にする。凡例のモデルの Visible を書き換える方法を試す。
+  function ensureVisible(name) {
+    if (!name) return;
+    var l = layerByName(name);
+    if (!l) return;
+    if (isLayerVisible(l)) return;
+    log("レイヤ " + name + " は非表示 → 表示にする");
+    var done = false;
+    var tm = layerTreeModel();
+    var all = allVectorLayers();
+    var row = -1;
+    for (var i = 0; i < all.length; i++) if (all[i].name === name) row = all[i].row;
+    var visRole;
+    try { visRole = FlatLayerTreeModel.Visible; } catch (e) { log("FlatLayerTreeModel.Visible 取得失敗: " + e); }
+    log("FlatLayerTreeModel.Visible=" + visRole + " / 行=" + row);
+    if (tm && row >= 0 && visRole !== undefined) {
+      try { done = tm.setData(tm.index(row, 0), true, visRole); log("layerTree.setData(Visible)=" + done); }
+      catch (e1) { log("layerTree.setData 失敗: " + e1); }
+    }
+    if (!done) {
+      try {
+        var node = qgisProject.layerTreeRoot().findLayer(l);
+        node.setItemVisibilityChecked(true);
+        done = true;
+        log("layerTreeRoot().findLayer().setItemVisibilityChecked(true) 成功");
+      } catch (e2) { log("layerTreeRoot 経由も失敗: " + e2); }
+    }
+    Qt.callLater(function() {
+      var ok = isLayerVisible(l);
+      log("表示にした後の状態: " + (ok ? "表示" : "非表示のまま"));
+      if (!ok) toast("レイヤ「" + name + "」を表示にできませんでした。凡例で表示にしてください");
+    });
+  }
+
+  // ---- 設定の記憶(プロジェクトごと) ----
+  // QtCore の Settings は実機で再起動後も値が残ることを確認済み(Pen Auto Split v0.4)。
+  // import できない環境でプラグイン全体が読めなくなるのを避けるため createQmlObject で作る。
+  property var store: null
+  property string loadedProject: "\u0000"
+
+  function initStore() {
+    try {
+      store = Qt.createQmlObject("import QtQuick\nimport QtCore\nSettings { category: \"PenSketch\" }", plugin, "store");
+    } catch (e) { log("設定の記憶が使えない: " + e); store = null; }
+  }
+
+  function projectKey() {
+    var f = "";
+    try { f = String(qgisProject.fileName || ""); } catch (e) {}
+    // パスをそのままキーにすると区切り記号が入るので、短いハッシュにする
+    var h = 0;
+    for (var i = 0; i < f.length; i++) h = ((h * 31) + f.charCodeAt(i)) | 0;
+    return "p" + (h >>> 0).toString(16);
+  }
+
+  function storeGet(m, k, def) {
+    if (!store) return def;
+    try {
+      var v = store.value(projectKey() + "_" + m + "_" + k, def);
+      return (v === undefined || v === null) ? def : String(v);
+    } catch (e) { return def; }
+  }
+
+  function storeSet(m, k, v) {
+    if (!store) return;
+    try { store.setValue(projectKey() + "_" + m + "_" + k, v); } catch (e) { log("setValue 失敗: " + e); }
+  }
+
+  function saveCfg(m) {
+    if (!store) return;
+    if (m === "select") {
+      storeSet("select", "target", cfg.select.target);
+      storeSet("select", "layer", cfg.select.layer);
+    } else {
+      storeSet(m, "layer", cfg[m].layer);
+      storeSet(m, "field", cfg[m].field);
+      storeSet(m, "type", cfg[m].typeValue);
+    }
+    try { store.sync(); } catch (e) {}
+  }
+
+  // 開いているプロジェクトが変わっていたら、そのプロジェクトの設定を読み込む。
+  function ensureLoaded() {
+    var pk = projectKey();
+    if (pk === loadedProject) return;
+    loadedProject = pk;
+    var ms = ["point", "line", "polygon"];
+    for (var i = 0; i < ms.length; i++) {
+      var c = cfg[ms[i]];
+      c.layer = storeGet(ms[i], "layer", "");
+      c.field = storeGet(ms[i], "field", "");
+      c.typeValue = storeGet(ms[i], "type", "");
+      c.items = [];
+      c.sel = -1;
+    }
+    cfg.select.target = storeGet("select", "target", "output");
+    cfg.select.layer = storeGet("select", "layer", "");
+    log("設定を読み込み(" + pk + "): ポイント=" + (cfg.point.layer || "未選択") + "/" + (cfg.point.field || "種別なし") +
+        " ライン=" + (cfg.line.layer || "未選択") + "/" + (cfg.line.field || "種別なし") +
+        " ポリゴン=" + (cfg.polygon.layer || "未選択") + "/" + (cfg.polygon.field || "種別なし") +
+        " 範囲選択=" + cfg.select.target + "/" + (cfg.select.layer || "-"));
   }
 
   function fieldNames(layer) {
@@ -361,6 +549,8 @@ Item {
       var maps = scanValueMaps(layerByName(c.layer));
       c.items = maps[c.field] || [];
       c.sel = c.items.length > 0 ? 0 : -1;
+      // 最後に選んだ種別を復元する
+      for (var i = 0; i < c.items.length; i++) if (c.items[i].value === c.typeValue) { c.sel = i; break; }
       if (c.items.length === 0) log(modeLabel(m) + ": フィールド " + c.field + " の値マップが読めない");
     }
     if (m === mode) syncPalette();
@@ -368,6 +558,7 @@ Item {
 
   // ボタンを押したとき。同じ形ならオフ、違えば切り替え。出力先が未選択なら設定を開く(#8)。
   function toggleMode(m) {
+    ensureLoaded();
     pendingVertices = [];
     previewCanvas.requestPaint();
     if (mode === m) {
@@ -383,7 +574,7 @@ Item {
         mode = "";
         syncPalette();
         toast("範囲選択の対象レイヤを選んでください");
-        openSettings("select");
+        openSettings("select", true);
         return;
       }
       mode = "select";
@@ -398,7 +589,7 @@ Item {
       mode = "";
       syncPalette();
       toast(modeLabel(m) + "の出力先レイヤを選んでください");
-      openSettings(m);
+      openSettings(m, true);
       return;
     }
     reloadTypes(m);
@@ -417,7 +608,10 @@ Item {
 
   function selectType(i) {
     selectedIndex = i;
-    if (mode !== "") cfg[mode].sel = i;
+    if (mode !== "" && mode !== "select") {
+      cfg[mode].sel = i;
+      if (typeItems[i]) { cfg[mode].typeValue = typeItems[i].value; saveCfg(mode); }
+    }
     log("種別選択: " + (typeItems[i] ? typeItems[i].label : i));
   }
 
@@ -583,17 +777,9 @@ Item {
     return layerByName(cfg[lastDrawMode].layer);
   }
 
-  // 地図に表示中のベクタレイヤ名の一覧(範囲選択の対象用)。
+  // ベクタレイヤ名の一覧(範囲選択の対象用。非表示も含む)。
   function vectorLayerNames() {
-    var names = [];
-    try {
-      var ls = mapCanvas.mapSettings.layers;
-      for (var i = 0; i < ls.length; i++) {
-        try { ls[i].wkbType(); names.push(ls[i].name); } catch (e) {}
-      }
-    } catch (e2) { log("mapSettings.layers 例外: " + e2); }
-    names.sort();
-    return names;
+    return allVectorLayers().map(function(o) { return o.name; });
   }
 
   function lassoStart(pos) {
@@ -878,8 +1064,11 @@ Item {
     onPressAndHold: plugin.openSettings("select")
   }
 
-  function openSettings(m) {
+  // autoStart: 出力先が未選択でツールを押したときに開いた場合 true。OK でそのツールをオンにする
+  function openSettings(m, autoStart) {
+    ensureLoaded();
     settingsDialog.editMode = m;
+    settingsDialog.autoStart = !!autoStart;
     settingsDialog.open();
   }
 
@@ -890,10 +1079,11 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.4)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.5)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
+    property bool autoStart: false
     property var layerNames: []
     property var fieldList: []
 
@@ -918,18 +1108,20 @@ Item {
         var sc = plugin.cfg.select;
         targetCombo.currentIndex = sc.target === "layer" ? 1 : 0;
         allLayerNames = plugin.vectorLayerNames();
-        selLayerCombo.model = ["(選んでください)"].concat(allLayerNames);
+        selLayerCombo.model = ["(選んでください)"].concat(plugin.layerLabels(allLayerNames));
         var si = allLayerNames.indexOf(sc.layer);
         selLayerCombo.currentIndex = si >= 0 ? si + 1 : 0;
         return;
       }
       var c = plugin.cfg[editMode];
       layerNames = plugin.layerNamesFor(editMode);
-      layerCombo.model = ["(選んでください)"].concat(layerNames);
+      layerCombo.model = ["(選んでください)"].concat(plugin.layerLabels(layerNames));
       var li = layerNames.indexOf(c.layer);
       layerCombo.currentIndex = li >= 0 ? li + 1 : 0;
       refreshFields(layerCombo.currentIndex, c.field);
     }
+
+    onRejected: autoStart = false
 
     onAccepted: {
       if (editMode === "select") {
@@ -937,6 +1129,10 @@ Item {
         sc.target = targetCombo.currentIndex === 1 ? "layer" : "output";
         sc.layer = selLayerCombo.currentIndex > 0 ? allLayerNames[selLayerCombo.currentIndex - 1] : "";
         plugin.log("設定変更(範囲選択): 対象=" + (sc.target === "output" ? "出力先(" + plugin.modeLabel(plugin.lastDrawMode) + ")" : (sc.layer || "未選択")));
+        plugin.saveCfg("select");
+        if (sc.target === "layer") plugin.ensureVisible(sc.layer);
+        if (autoStart && plugin.selectLayer()) Qt.callLater(function() { plugin.toggleMode("select"); });
+        autoStart = false;
         return;
       }
       var c = plugin.cfg[editMode];
@@ -945,8 +1141,14 @@ Item {
       plugin.log("設定変更(" + plugin.modeLabel(editMode) + "): 出力先=" + (c.layer || "未選択") +
                  " 種別=" + (c.field || "(種別なし)"));
       plugin.reloadTypes(editMode);
+      plugin.saveCfg(editMode);
+      plugin.ensureVisible(c.layer);
       // 出力先を外したモードが動いていたら止める
       if (c.layer === "" && plugin.mode === editMode) { plugin.mode = ""; plugin.syncPalette(); }
+      // 出力先が未選択でツールを押して開いた場合は、OK でそのツールをオンにする
+      var em = editMode;
+      if (autoStart && c.layer !== "" && plugin.mode !== em) Qt.callLater(function() { plugin.toggleMode(em); });
+      autoStart = false;
     }
 
     ColumnLayout {
@@ -1043,6 +1245,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.4");
+    log("プラグイン読み込み完了 v0.5");
+    initStore();
   }
 }
