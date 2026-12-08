@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.3 (デバッグ版)
+// Version: 0.4 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,6 +34,11 @@
 //   - 設定は保存しない(QField を再起動すると初期値に戻る)
 //
 // 履歴:
+//   2026-12-08 v0.4 範囲選択の不具合を修正(実機ログより):
+//                   - 前回の選択が残り、toggleSelectedItem で逆に選択が外れることがあった → 先に clearSelection
+//                   - 自己交差した範囲だと intersects が 0件になることがあった → make_valid() で範囲を補正
+//                   - ペンが軽く触れただけで一覧が空になっていた → 小さすぎる範囲は無視
+//                   - レイヤ自体の選択(selectByExpression)の試行は不要になったので削除
 //   2026-12-08 v0.3 ポリゴンモードを追加(#3)。ペンを離した瞬間に始点と終点を結んで確定する。
 //                   自己交差している形は保存せずエラーを通知する
 //   2026-12-08 v0.2 範囲選択モードを追加(#10)。ペンで囲んだ範囲と少しでも重なる地物を
@@ -604,6 +609,17 @@ Item {
     pendingVertices = [];
     previewCanvas.requestPaint();
     if (verts.length < 3) { log("範囲の頂点が3未満のため何もしない"); return; }
+    // 画面上で小さすぎる範囲(ペンが軽く触れただけ)は無視する。一覧はそのまま残す
+    var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    var sv = [];
+    for (var q = 0; q < verts.length; q++) {
+      minX = Math.min(minX, verts[q].sx); maxX = Math.max(maxX, verts[q].sx);
+      minY = Math.min(minY, verts[q].sy); maxY = Math.max(maxY, verts[q].sy);
+      sv.push({ x: verts[q].sx, y: verts[q].sy });
+    }
+    if (maxX - minX < 15 && maxY - minY < 15) { log("範囲が小さすぎるため無視 (" + Math.round(maxX - minX) + "x" + Math.round(maxY - minY) + "px)"); return; }
+    var hit = findSelfIntersection(sv);
+    log("範囲の自己交差: " + (hit ? "あり(辺 " + hit[0] + " と " + hit[1] + ") → make_valid で補正" : "なし"));
     var layer = selectLayer();
     if (!layer) { toast("範囲選択の対象レイヤが見つかりません"); return; }
     var lv = toLayerCrs(verts, layer);
@@ -611,11 +627,14 @@ Item {
     for (var i = 0; i < lv.length; i++) parts.push(lv[i].x + " " + lv[i].y);
     parts.push(lv[0].x + " " + lv[0].y);
     var wkt = "POLYGON((" + parts.join(", ") + "))";
-    var expr = "intersects($geometry, geom_from_wkt('" + wkt + "'))";
+    // 自己交差した範囲でも判定できるよう make_valid() で補正する
+    var expr = "intersects($geometry, make_valid(geom_from_wkt('" + wkt + "')))";
     trySelect(layer, expr, verts.length);
   }
 
-  // QField の選択状態にする方法を順に試し、結果をログに残す(デバッグ版)。
+  property bool dumped: false   // メンバー一覧のログは最初の1回だけ出す
+
+  // QField の地物一覧に範囲内の地物を出し、すべて選択状態にする(デバッグ版)。
   function trySelect(layer, expr, nVerts) {
     log("--- 範囲選択 --- 対象=" + layer.name + " 頂点数=" + nVerts + " 式(先頭160字)=" + expr.substring(0, 160));
     var re = /select|model|state|multi|feature|show|toggle|set|append|clear|count|open|visible/i;
@@ -624,11 +643,12 @@ Item {
     var ff = null;
     try { ff = iface.findItemByObjectName("featureForm"); } catch (e) { log("featureForm 取得 例外: " + e); }
     log("featureForm=" + (ff ? "あり" : "なし"));
-    if (ff) dumpMembers(ff, re, "featureForm のメンバー");
+    if (ff && !dumped) dumpMembers(ff, re, "featureForm のメンバー");
     var model = null;
     try { model = ff ? ff.model : null; } catch (e1) { log("featureForm.model 例外: " + e1); }
     log("featureForm.model=" + (model ? "あり" : "なし"));
-    if (model) dumpMembers(model, re, "model のメンバー");
+    if (model && !dumped) dumpMembers(model, re, "model のメンバー");
+    dumped = true;
 
     var listed = false;
     if (model) {
@@ -642,6 +662,10 @@ Item {
       catch (e3) { log("featureForm.state 設定失敗: " + e3); }
       try { ff.multiSelection = true; log("featureForm.multiSelection → " + safe(function() { return ff.multiSelection; })); }
       catch (e4) { log("multiSelection 設定失敗: " + e4); }
+      // 前回の選択が残っていると toggleSelectedItem で逆に外れるので、先に全部外す
+      log("clearSelection 前の selectedCount=" + safe(function() { return model.selectedCount; }));
+      try { model.clearSelection(); } catch (e45) { log("clearSelection 失敗: " + e45); }
+      log("clearSelection 後の selectedCount=" + safe(function() { return model.selectedCount; }));
       var n = 0;
       try { n = model.rowCount(); } catch (e5) {}
       var done = 0;
@@ -651,11 +675,6 @@ Item {
       }
       log("toggleSelectedItem 実行=" + done + "/" + n + " selectedCount=" + safe(function() { return model.selectedCount; }));
     }
-
-    // 2. 参考: レイヤ自体の選択
-    try { layer.removeSelection(); log("layer.removeSelection 成功"); } catch (e7) { log("layer.removeSelection 失敗: " + e7); }
-    try { layer.selectByExpression(expr); log("layer.selectByExpression 成功"); } catch (e8) { log("layer.selectByExpression 失敗: " + e8); }
-    log("layer.selectedFeatureCount=" + safe(function() { return layer.selectedFeatureCount(); }));
 
     toast("範囲選択: " + (listed ? safe(function() { return model.rowCount(); }) + "件(ログを確認)" : "一覧に出せませんでした(ログを確認)"));
   }
@@ -871,7 +890,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.3)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.4)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1024,6 +1043,6 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.3");
+    log("プラグイン読み込み完了 v0.4");
   }
 }
