@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.3 (デバッグ版)
+// Version: 1.4 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.4  シンボルの絵は共通の設定のチェックボックスでオン/オフ(初期値オフ)。
+//                    全部の種別の絵が取れたときは、種別ボタンを絵だけにして横幅を狭くする(デバッグ版)
 //   2026-12-09 v1.3  種別ボタンにシンボルの絵を出す(#6 を試す)。QField の凡例のモデルから、
 //                    シンボルの画像(image://legend/...)と条件式("TYPE" = '値')を読み、値に対応する画像を出す(デバッグ版)
 //   2026-12-09 v1.2  デバッグログのボタンは共通の設定(折りたたみボタンの長押し)だけにし、各ツールの設定からは外す
@@ -150,6 +152,9 @@ Item {
   property var typeItems: []
   property int selectedIndex: -1
   property bool showPalette: false   // 種別フィールドがある(「種別なし」でない)モードのとき true
+  property bool showSymbols: false   // 共通の設定: 種別ボタンにシンボルの絵を出す(端末ごとに記憶)
+  // 全部の種別に絵があるとき true(種別ボタンを絵だけにして横幅を狭くする)
+  property bool iconOnly: false
 
   property real minPixelStep: 2   // ラインで、これより短い移動は頂点にしない(px)
 
@@ -485,6 +490,7 @@ Item {
     var im = storeGetGlobal("inputMode", "");
     // 以前の「自動」は未設定とみなして、初回の設定画面で選び直してもらう
     inputModeSet = im === "pen" || im === "finger";
+    showSymbols = storeGetGlobal("showSymbols", "false") === "true";
     inputMode = im === "finger" ? "finger" : "pen";
     log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + "" +
         " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
@@ -643,6 +649,9 @@ Item {
     typeItems = c ? c.items : [];
     selectedIndex = c ? c.sel : -1;
     showPalette = !!(c && mode !== "select" && c.field !== "");
+    var all = typeItems.length > 0;
+    for (var i = 0; i < typeItems.length; i++) if (!typeItems[i].icon) { all = false; break; }
+    iconOnly = showSymbols && all;
   }
 
   // ---- 種別のシンボルの絵(#6) ----
@@ -731,7 +740,7 @@ Item {
       c.items = maps[c.field] || [];
       c.sel = c.items.length > 0 ? 0 : -1;
       // 種別ボタンに出すシンボルの絵(#6)
-      var sym = legendSymbols(layerByName(c.layer), c.field, c.items);
+      var sym = showSymbols ? legendSymbols(layerByName(c.layer), c.field, c.items) : {};
       for (var j = 0; j < c.items.length; j++) c.items[j].icon = sym[c.items[j].value] || "";
       // 最後に選んだ種別を復元する
       for (var i = 0; i < c.items.length; i++) if (c.items[i].value === c.typeValue) { c.sel = i; break; }
@@ -1246,7 +1255,7 @@ Item {
     visible: plugin.showPalette
     x: 8
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    width: 100
+    width: plugin.iconOnly ? 52 : 100
     height: Math.min(paletteColumn.implicitHeight + 12, parent ? parent.height - 160 : 600)
     radius: 8
     color: "#cc222222"
@@ -1274,26 +1283,27 @@ Item {
           model: plugin.typeItems.length
           delegate: Rectangle {
             width: paletteColumn.width
-            height: 36
+            height: plugin.iconOnly ? 40 : 36
             radius: 6
             color: index === plugin.selectedIndex ? Theme.mainColor : "#555555"
             border.color: "white"
             border.width: index === plugin.selectedIndex ? 2 : 0
-            property string iconUrl: plugin.typeItems[index] && plugin.typeItems[index].icon ? plugin.typeItems[index].icon : ""
+            property string iconUrl: plugin.showSymbols && plugin.typeItems[index] && plugin.typeItems[index].icon ? plugin.typeItems[index].icon : ""
             // シンボルの絵(凡例から読めたときだけ)
             Image {
               id: symImage
               visible: parent.iconUrl !== ""
               source: parent.iconUrl
-              anchors.left: parent.left
-              anchors.leftMargin: 4
+              // 絵だけのときは中央に大きめに、文字と並べるときは左に
+              x: plugin.iconOnly ? (parent.width - width) / 2 : 4
               anchors.verticalCenter: parent.verticalCenter
-              width: 24
-              height: 24
+              width: plugin.iconOnly ? 30 : 24
+              height: plugin.iconOnly ? 30 : 24
               fillMode: Image.PreserveAspectFit
               asynchronous: true
             }
             Text {
+              visible: !plugin.iconOnly
               anchors.fill: parent
               anchors.margins: 4
               anchors.leftMargin: symImage.visible ? 32 : 4
@@ -1515,15 +1525,22 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.3)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.4)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
 
     onAboutToShow: {
       inputCombo.currentIndex = plugin.inputMode === "finger" ? 1 : 0;
+      symbolsCheck.checked = plugin.showSymbols;
     }
     onAccepted: {
+      if (plugin.showSymbols !== symbolsCheck.checked) {
+        plugin.showSymbols = symbolsCheck.checked;
+        plugin.storeSetGlobal("showSymbols", symbolsCheck.checked ? "true" : "false");
+        plugin.log("共通の設定変更: シンボルの絵=" + (symbolsCheck.checked ? "出す" : "出さない"));
+        if (plugin.mode !== "" && plugin.mode !== "select") plugin.reloadTypes(plugin.mode);
+      }
       var v = inputCombo.currentIndex === 1 ? "finger" : "pen";
       plugin.inputMode = v;
       plugin.inputModeSet = true;
@@ -1556,6 +1573,12 @@ Item {
         Layout.fillWidth: true
         model: [plugin.tl("ペンのみ(指で地図を動かす)", "Pen only (move the map with fingers)"),
                 plugin.tl("指でも描く(2本指で地図を動かす)", "Finger too (move the map with two fingers)")]
+      }
+      CheckBox {
+        id: symbolsCheck
+        visible: !commonDialog.firstRun
+        Layout.fillWidth: true
+        text: plugin.tl("種別ボタンにシンボルの絵を出す(凡例でレイヤを開いておく)", "Show symbols on type buttons (expand the layer in the legend)")
       }
       Button {
         text: plugin.tl("入力方法をリセット(初回の設定画面に戻す)", "Reset input method (show the first-run screen)")
@@ -1627,7 +1650,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.3");
+    log("プラグイン読み込み完了 v1.4");
     detectLanguage();
     initStore();
     loadGlobal();
