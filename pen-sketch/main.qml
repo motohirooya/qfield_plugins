@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.2
+// Version: 1.3 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.3  種別ボタンにシンボルの絵を出す(#6 を試す)。QField の凡例のモデルから、
+//                    シンボルの画像(image://legend/...)と条件式("TYPE" = '値')を読み、値に対応する画像を出す(デバッグ版)
 //   2026-12-09 v1.2  デバッグログのボタンは共通の設定(折りたたみボタンの長押し)だけにし、各ツールの設定からは外す
 //   2026-12-09 v1.1  範囲選択の不具合を修正(実機の画面収録より): 地物の一覧が0件で開いたままだと、
 //                    次に囲んでも0件になっていた。選択し直す前に一覧を空にして閉じる。
@@ -643,6 +645,82 @@ Item {
     showPalette = !!(c && mode !== "select" && c.field !== "");
   }
 
+  // ---- 種別のシンボルの絵(#6) ----
+  // QField の凡例のモデル(dashBoard.layerTree)で、レイヤの行の下にあるシンボルの行から
+  // 画像(role 260 付近の "image://legend/...")と条件式(role 282 付近の "TYPE" = '値')を読む。
+  // role の番号は決め打ちにせず、値の形(image:// で始まる文字列、= を含む式)で探す。
+  // 戻り値: { 値: 画像URL }。凡例でレイヤが折りたたまれているとシンボルの行が無く、空になる。
+  function legendModel() {
+    try { var db = iface.findItemByObjectName("dashBoard"); return db ? db.layerTree : null; }
+    catch (e) { return null; }
+  }
+
+  // 条件式から、そのフィールドの値を取り出す("F" = 'v' / F = 'v' / "F" IN ('a','b'))
+  function valuesFromExpr(expr, field) {
+    var out = [];
+    if (!expr) return out;
+    var f = field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var re1 = new RegExp('"?' + f + '"?\\s*=\\s*\'((?:[^\']|\'\')*)\'', "i");
+    var m1 = re1.exec(expr);
+    if (m1) out.push(m1[1].replace(/''/g, "'"));
+    var re2 = new RegExp('"?' + f + '"?\\s+IN\\s*\\(([^)]*)\\)', "i");
+    var m2 = re2.exec(expr);
+    if (m2) {
+      var re3 = /'((?:[^']|'')*)'/g, m3;
+      while ((m3 = re3.exec(m2[1])) !== null) out.push(m3[1].replace(/''/g, "'"));
+    }
+    return out;
+  }
+
+  function legendSymbols(layer, field, items) {
+    var result = {};
+    var tm = legendModel();
+    if (!tm || !layer) { log("シンボル: 凡例のモデルが取れない"); return result; }
+    var n = 0;
+    try { n = tm.rowCount(); } catch (e) { return result; }
+    var layerRow = -1, layerLevel = 0, lvlRole = 271;
+    try { if (FlatLayerTreeModel.TreeLevel !== undefined) lvlRole = FlatLayerTreeModel.TreeLevel; } catch (e0) {}
+    for (var r = 0; r < n && layerRow < 0; r++) {
+      var idx = tm.index(r, 0);
+      for (var role = 257; role <= 258; role++) {
+        try {
+          var v = tm.data(idx, role);
+          if (v && (v === layer || (v.id !== undefined && v.id === layer.id))) { layerRow = r; break; }
+        } catch (e1) {}
+      }
+    }
+    if (layerRow < 0) { log("シンボル: 凡例にレイヤ " + layer.name + " の行が無い(グループが折りたたまれている?)"); return result; }
+    try { layerLevel = Number(tm.data(tm.index(layerRow, 0), lvlRole)); } catch (e2) {}
+    var labels = {};
+    for (var k = 0; k < items.length; k++) { labels[items[k].label] = items[k].value; labels[items[k].value] = items[k].value; }
+    var found = 0, rows = 0;
+    for (var r2 = layerRow + 1; r2 < n; r2++) {
+      var idx2 = tm.index(r2, 0);
+      var lv = layerLevel + 1;
+      try { lv = Number(tm.data(idx2, lvlRole)); } catch (e3) {}
+      if (lv <= layerLevel) break;   // 次のレイヤやグループ
+      rows++;
+      var img = "", exprs = [], name = "";
+      for (var role2 = 256; role2 <= 300; role2++) {
+        var v2;
+        try { v2 = tm.data(idx2, role2); } catch (e4) { continue; }
+        if (typeof v2 !== "string" || v2 === "") continue;
+        if (v2.indexOf("image://") === 0) img = v2;
+        else if (v2.indexOf("=") >= 0 || /\sIN\s*\(/i.test(v2)) exprs.push(v2);
+        else if (role2 === 262) name = v2;
+      }
+      var vals = [];
+      for (var q = 0; q < exprs.length; q++) vals = vals.concat(valuesFromExpr(exprs[q], field));
+      // 式で見つからなければ、凡例の名前が値マップの説明か値と同じなら使う
+      if (vals.length === 0 && name !== "" && labels[name] !== undefined) vals.push(labels[name]);
+      if (rows <= 10) log("シンボル行 " + r2 + ": 名前=" + name + " 式=" + exprs.join(" / ").substring(0, 80) + " 画像=" + (img ? "あり" : "なし") + " → 値=" + vals.join(","));
+      if (img) for (var w = 0; w < vals.length; w++) if (result[vals[w]] === undefined) { result[vals[w]] = img; found++; }
+    }
+    log("シンボル: " + layer.name + " の凡例の行 " + rows + " 件、値に対応した絵 " + found + " 件" +
+        (rows === 0 ? "(凡例でレイヤが折りたたまれていると読めない)" : ""));
+    return result;
+  }
+
   // その形の種別一覧を読み直す(field が "" なら種別なし)。
   function reloadTypes(m) {
     var c = cfg[m];
@@ -652,6 +730,9 @@ Item {
       var maps = scanValueMaps(layerByName(c.layer));
       c.items = maps[c.field] || [];
       c.sel = c.items.length > 0 ? 0 : -1;
+      // 種別ボタンに出すシンボルの絵(#6)
+      var sym = legendSymbols(layerByName(c.layer), c.field, c.items);
+      for (var j = 0; j < c.items.length; j++) c.items[j].icon = sym[c.items[j].value] || "";
       // 最後に選んだ種別を復元する
       for (var i = 0; i < c.items.length; i++) if (c.items[i].value === c.typeValue) { c.sel = i; break; }
       if (c.items.length === 0) log(modeLabel(m) + ": フィールド " + c.field + " の値マップが読めない");
@@ -1198,9 +1279,24 @@ Item {
             color: index === plugin.selectedIndex ? Theme.mainColor : "#555555"
             border.color: "white"
             border.width: index === plugin.selectedIndex ? 2 : 0
+            property string iconUrl: plugin.typeItems[index] && plugin.typeItems[index].icon ? plugin.typeItems[index].icon : ""
+            // シンボルの絵(凡例から読めたときだけ)
+            Image {
+              id: symImage
+              visible: parent.iconUrl !== ""
+              source: parent.iconUrl
+              anchors.left: parent.left
+              anchors.leftMargin: 4
+              anchors.verticalCenter: parent.verticalCenter
+              width: 24
+              height: 24
+              fillMode: Image.PreserveAspectFit
+              asynchronous: true
+            }
             Text {
               anchors.fill: parent
               anchors.margins: 4
+              anchors.leftMargin: symImage.visible ? 32 : 4
               text: plugin.typeItems[index] ? plugin.typeItems[index].label : ""
               color: "white"
               font.pixelSize: 14
@@ -1209,7 +1305,7 @@ Item {
               elide: Text.ElideRight
               clip: true
               verticalAlignment: Text.AlignVCenter
-              horizontalAlignment: Text.AlignHCenter
+              horizontalAlignment: symImage.visible ? Text.AlignLeft : Text.AlignHCenter
             }
             TapHandler {
               onTapped: plugin.selectType(index)
@@ -1419,7 +1515,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.2)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.3)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1531,7 +1627,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.2");
+    log("プラグイン読み込み完了 v1.3");
     detectLanguage();
     initStore();
     loadGlobal();
