@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.19 (デバッグ版)
+// Version: 0.20 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v0.20 画面が小さいとき(スマートフォン)は、ツールをオンにしたら自動で折りたたむ
+//                   (縦に並んだボタンが QField のズームボタンと重なるため)
 //   2026-12-09 v0.19 プラグインマネージャーの説明が消えた不具合を修正: metadata.txt の値に半角カンマがあると
 //                   一覧として読まれるため、カンマを使わない英日併記の1文にして引用符で囲む(description[ja] はやめる)
 //   2026-12-09 v0.18 - QField で言語を変えたとき、プラグインを再読み込みしなくても反映する
@@ -486,6 +488,22 @@ Item {
     log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + "" +
         " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
   }
+  // 画面が小さいか(短い辺が 600px 未満ならスマートフォンとみなす)
+  function isSmallScreen() {
+    try {
+      var w = mainWindow.width, h = mainWindow.height;
+      return Math.min(w, h) < 600;
+    } catch (e) { return false; }
+  }
+
+  // スマートフォンでは、ツールをオンにしたら自動で折りたたむ(ズームボタンと重ならないように)
+  function autoCollapse() {
+    if (expanded && isSmallScreen()) {
+      expanded = false;   // 記憶はしない(次に開いたときも同じように閉じる)
+      log("画面が小さいので折りたたむ (" + safe(function() { return mainWindow.width + "x" + mainWindow.height; }) + ")");
+    }
+  }
+
   function setExpanded(v) {
     expanded = v;
     storeSetGlobal("expanded", v ? "true" : "false");
@@ -676,6 +694,7 @@ Item {
       if (!isLayerVisible(sl)) toast(tl("注意: 対象レイヤ「" + sl.name + "」は非表示です", "Note: target layer \"" + sl.name + "\" is hidden"));
       log("範囲選択 オン 対象=" + sl.name + " (" + (cfg.select.target === "output" ? "出力先: " + modeLabel(lastDrawMode) : "選んだレイヤ") + ")");
       toast(tl("範囲選択 オン → ", "Select on → ") + sl.name);
+      autoCollapse();
       return;
     }
     var c = cfg[m];
@@ -693,6 +712,7 @@ Item {
     syncPalette();
     log(modeLabel(m) + " オン 出力先=" + c.layer + " wkbType=" + safeWkb(layer) +
         " 種別=" + (c.field === "" ? "(種別なし)" : c.field + " " + c.items.length + "件"));
+    autoCollapse();
     toast(modeLabel(m) + tl(" オン → ", " on → ") + c.layer +
           (c.field === "" ? "" : " / " + c.field + " " + c.items.length + tl("件", " types")) +
           (isLayerVisible(layer) ? "" : tl("(非表示のレイヤです)", " (hidden layer)")));
@@ -1268,7 +1288,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.19)"
+    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.20)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1396,7 +1416,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.19)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.20)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1508,7 +1528,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.19");
+    log("プラグイン読み込み完了 v0.20");
     detectLanguage();
     initStore();
     loadGlobal();
