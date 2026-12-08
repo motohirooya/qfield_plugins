@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.9 (デバッグ版)
+// Version: 0.10 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,6 +34,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.10 種別ボタンをコンパクトにする(#7 スマートフォン用UI)。
+//                   横幅を約2/3(150→100px)、高さ 44→36px。文字がはみ出る場合は後ろを切る(…)
 //   2026-12-08 v0.9 - レイヤの選択肢で、表示中のレイヤを上(名前順)、非表示のレイヤを下に並べる
 //                   - 設定でレイヤを選んだとき、値マップのある TYPE フィールドがあれば種別に自動でセットする
 //   2026-12-08 v0.8 設定で出力先(範囲選択は対象)を選んで OK を押したら、いつでもそのツールをオンにする
@@ -953,35 +955,35 @@ Item {
     visible: plugin.showPalette
     x: 8
     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-    width: 150
-    height: Math.min(paletteColumn.implicitHeight + 16, parent ? parent.height - 160 : 600)
+    width: 100
+    height: Math.min(paletteColumn.implicitHeight + 12, parent ? parent.height - 160 : 600)
     radius: 8
     color: "#cc222222"
 
     Flickable {
       anchors.fill: parent
-      anchors.margins: 8
+      anchors.margins: 6
       contentHeight: paletteColumn.implicitHeight
       clip: true
 
       Column {
         id: paletteColumn
         width: parent.width
-        spacing: 6
+        spacing: 4
 
         Label {
           visible: plugin.typeItems.length === 0
           width: parent.width
           wrapMode: Text.WordWrap
           color: "white"
-          text: "種別が読めません。ボタン長押しで設定を確認してください"
+          text: "種別が読めません。長押しで設定を確認"
         }
 
         Repeater {
           model: plugin.typeItems.length
           delegate: Rectangle {
             width: paletteColumn.width
-            height: 44
+            height: 36
             radius: 6
             color: index === plugin.selectedIndex ? Theme.mainColor : "#555555"
             border.color: "white"
@@ -991,9 +993,11 @@ Item {
               anchors.margins: 4
               text: plugin.typeItems[index] ? plugin.typeItems[index].label : ""
               color: "white"
-              font.pixelSize: 15
+              font.pixelSize: 14
               font.bold: index === plugin.selectedIndex
+              // はみ出る場合は後ろを切る
               elide: Text.ElideRight
+              clip: true
               verticalAlignment: Text.AlignVCenter
               horizontalAlignment: Text.AlignHCenter
             }
@@ -1062,7 +1066,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.9)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.10)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1231,7 +1235,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.9");
+    log("プラグイン読み込み完了 v0.10");
     initStore();
   }
 }
