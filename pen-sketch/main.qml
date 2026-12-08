@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.7 (デバッグ版)
+// Version: 0.8 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,6 +34,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.8 設定で出力先(範囲選択は対象)を選んで OK を押したら、いつでもそのツールをオンにする
 //   2026-12-08 v0.7 レイヤの表示を切り替える処理を削除(親グループの他のレイヤまで表示になり、意図しない動作のため)。
 //                   非表示のレイヤは選択肢に「(非表示)」付きで出すだけにし、オンにしたときに注意を出す。
 //                   レイヤ一覧は ProjectUtils.mapLayers(実機で全レイヤを取れた)、だめなら表示中のレイヤ
@@ -1055,7 +1056,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.7)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.8)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1106,7 +1107,8 @@ Item {
         sc.layer = selLayerCombo.currentIndex > 0 ? allLayerNames[selLayerCombo.currentIndex - 1] : "";
         plugin.log("設定変更(範囲選択): 対象=" + (sc.target === "output" ? "出力先(" + plugin.modeLabel(plugin.lastDrawMode) + ")" : (sc.layer || "未選択")));
         plugin.saveCfg("select");
-        if (autoStart && plugin.selectLayer()) Qt.callLater(function() { plugin.toggleMode("select"); });
+        // OK でそのツールをオンにする(すでにオンなら何もしない)
+        if (plugin.selectLayer() && plugin.mode !== "select") Qt.callLater(function() { plugin.toggleMode("select"); });
         autoStart = false;
         return;
       }
@@ -1119,9 +1121,9 @@ Item {
       plugin.saveCfg(editMode);
       // 出力先を外したモードが動いていたら止める
       if (c.layer === "" && plugin.mode === editMode) { plugin.mode = ""; plugin.syncPalette(); }
-      // 出力先が未選択でツールを押して開いた場合は、OK でそのツールをオンにする
+      // OK でそのツールをオンにする(すでにオンなら種別の一覧だけ更新済み)
       var em = editMode;
-      if (autoStart && c.layer !== "" && plugin.mode !== em) Qt.callLater(function() { plugin.toggleMode(em); });
+      if (c.layer !== "" && plugin.mode !== em) Qt.callLater(function() { plugin.toggleMode(em); });
       autoStart = false;
     }
 
@@ -1219,7 +1221,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.7");
+    log("プラグイン読み込み完了 v0.8");
     initStore();
   }
 }
