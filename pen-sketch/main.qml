@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.11 (デバッグ版)
+// Version: 0.12 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,10 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.12 - ペンで描けなくなる不具合を修正(実機ログより): 離した後にも canceled が届き、
+//                     「2本指の操作」の印が次の線に残っていた。canceled では印を付けず、
+//                     印は描き始めの時点の指の本数で決め直す
+//                   - 折りたたみボタンを専用の絵(ペン+開閉の矢印)にして、他のボタンと区別する
 //   2026-12-08 v0.11 - ツールボタンを折りたたみ式にする(タップで開閉、長押しで共通の設定)
 //                   - 共通の設定に「入力方法」(自動 / ペンのみ / 指でも描く)を追加。
 //                     自動: ペンを一度でも使った端末ではペンのみ、使っていなければ指でも描ける
@@ -984,6 +988,8 @@ Item {
       onActiveChanged: {
         if (active) {
           var p = centroid.pressPosition;
+          // 「2本指」の印は描き始めの時点の指の本数で決め直す(前の操作の印を残さない)
+          overlay.gestureMulti = overlay.touchCount >= 2;
           overlay.movedMax = 0;
           overlay.pointPos = overlay.validPos(p) ? Qt.point(p.x, p.y) : null;
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
@@ -1009,10 +1015,8 @@ Item {
           overlay.pointPos = null;
         }
       }
-      onCanceled: {
-        plugin.log("操作が取り消された(地図の操作に移った)");
-        overlay.gestureMulti = true;
-      }
+      // 離した後にも届くことがあるので、ここでは印を付けない(ログだけ)
+      onCanceled: plugin.log("canceled(描画中=" + active + " 指の本数=" + overlay.touchCount + ")")
       onCentroidChanged: {
         if (!active) return;
         var p = centroid.position;
@@ -1102,7 +1106,9 @@ Item {
   // 閉じている間も、オンのツールが分かるようにそのツールの絵にして色を付ける
   QfToolButton {
     id: menuButton
-    iconSource: Qt.resolvedUrl(plugin.mode === "" ? "icon.svg" : "icon-" + plugin.mode + ".svg")
+    // 開いているときは「▲」、閉じているときは「▼」付きの専用の絵。閉じていてツールがオンならそのツールの絵
+    iconSource: Qt.resolvedUrl(plugin.expanded ? "icon-menu-open.svg"
+                               : (plugin.mode === "" ? "icon-menu-closed.svg" : "icon-" + plugin.mode + ".svg"))
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
@@ -1170,7 +1176,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.11)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.12)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1297,7 +1303,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: "Pen Sketch 共通の設定 (v0.11)"
+    title: "Pen Sketch 共通の設定 (v0.12)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     onAboutToShow: {
@@ -1390,7 +1396,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.11");
+    log("プラグイン読み込み完了 v0.12");
     initStore();
     loadGlobal();
   }
