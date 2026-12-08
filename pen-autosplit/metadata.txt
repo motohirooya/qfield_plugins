@@ -1,7 +1,0 @@
-[general]
-name=Pen Auto Split
-description=ペンで書いた線を、ペンを離した瞬間に自動で新しいLINE地物として保存します(属性フォームなし)
-author=motohirooya
-icon=icon.svg
-version=1.0
-homepage=https://github.com/motohirooya/qfield_plugins

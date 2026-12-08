@@ -2,12 +2,12 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.20 (デバッグ版)
-// 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
+// Version: 1.0
+// 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
 //   Pen Auto Split(ペンで線)と Point Stamp(ペンで点)を統合したプラグイン。
-//   ツールバーの「ポイント」「ライン」ボタンでモードを選び、ペンで地図に描くと、
+//   ツールバーのポイント・ライン・ポリゴン・範囲選択のボタンでモードを選び、ペン(または指)で地図に描くと、
 //   属性フォームを開かずにそのまま地物として保存する。
 //   - ポイント: ペンが触れた最初の1点に点を置く(ペンが少し動いても1点だけ)
 //   - ライン : ペンを離した瞬間に線を確定する。次に書いた線は新しい地物になる
@@ -15,26 +15,31 @@
 //   - 範囲選択: ペンで囲んだ範囲と少しでも重なる地物を選択する(編集・削除は QField の機能で行う)
 //   種別フィールド(値マップ)を選ぶと、地図の左に種別ボタンが出て、選んだ値を書き込む。
 //   「(種別なし)」を選ぶと、種別ボタンを出さずに地物だけを作る。
+//   表示は QField の言語設定が日本語なら日本語、それ以外は英語。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      このプラグインの zip の URL を入れてインストールし、有効にする
-//   2. ポイント/ラインのボタンを長押しして、その形の出力先レイヤ(必須)と
-//      種別フィールド(値マップのあるフィールド、または「種別なし」)を選ぶ
-//   3. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
+//   2. 初めて使うときは入力方法(ペンのみ / 指でも描く)を選ぶ
+//   3. 各ツールのボタンを長押しして、その形の出力先レイヤ(必須)と
+//      種別フィールド(値マップのあるフィールド、または「種別なし」)を選ぶ。OK でそのツールがオンになる
+//   4. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
 //      別の形のボタンを押すと切り替わる
-//   4. ペンで描く(指では従来どおり地図を動かせる)
-//   5. 折りたたみボタンをタップするとツールのボタンが開閉する。長押しで共通の設定(入力方法など)
+//   5. ペンで描く(ペンのみのときは指で地図を動かす。指でも描くときは2本指で地図を動かす)
+//   6. 折りたたみボタンをタップするとツールのボタンが開閉する。長押しで共通の設定(入力方法、デバッグログ)。
+//      スマートフォンではツールをオンにすると自動で折りたたむ
 //
 // 前提:
 //   - ポイントの出力先は Point / MultiPoint、ラインは LineString / MultiLineString、
 //     ポリゴンは Polygon / MultiPolygon
 //     (Z/M付きは 0 を補う)
 //   - 他の属性は入力しないので、NOT NULL などの制約は既定値で満たしておくこと
-//   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる(実機未確認)
+//   - 座標はプロジェクトCRSで取得する。レイヤCRSが違う場合は変換を試みる(この部分は実機未確認)
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.0  通常版。調査用の細かいログ(メンバー一覧、レイヤ一覧、範囲選択の内部状態、指の位置など)を削除。
+//                    デバッグログの画面は、現場での不具合調査用に共通の設定に残す
 //   2026-12-09 v0.20 画面が小さいとき(スマートフォン)は、ツールをオンにしたら自動で折りたたむ
 //                   (縦に並んだボタンが QField のズームボタンと重なるため)
 //   2026-12-09 v0.19 プラグインマネージャーの説明が消えた不具合を修正: metadata.txt の値に半角カンマがあると
@@ -210,14 +215,6 @@ Item {
     catch (e) { return "n/a (" + e + ")"; }
   }
 
-  // オブジェクトのメンバー名のうち、正規表現に合うものをログに出す(デバッグ用)。
-  function dumpMembers(obj, re, label) {
-    try {
-      var ks = [];
-      for (var k in obj) if (re.test(k)) ks.push(k);
-      log(label + ": " + (ks.length ? ks.join(", ") : "(なし)"));
-    } catch (e) { log(label + " 列挙失敗: " + e); }
-  }
 
   // ---- WKB 型の判定 ----
   // 25D フラグを外し、千の位を除いた基本型(1=Point, 2=LineString, 4=MultiPoint, 5=MultiLineString)。
@@ -377,7 +374,6 @@ Item {
 
   // 戻り値: [{ name, layer }](表示中のレイヤを先に名前順、続いて非表示のレイヤを名前順。重複なし)
   function allVectorLayers() {
-    if (!sourceLogged) dumpMembers(qgisProject, /layer|map|tree/i, "qgisProject のメンバー");
     var tries = [
       ["ProjectUtils.mapLayers", layersFromProjectUtils],
       ["表示中のレイヤ", layersFromMapSettings]
@@ -386,7 +382,6 @@ Item {
     for (var t = 0; t < tries.length; t++) {
       try {
         ls = tries[t][1]();
-        if (!sourceLogged) log("レイヤ一覧 " + tries[t][0] + ": " + ls.length + "件 " + ls.map(function(l) { return l.name; }).join(", "));
         if (ls.length > 0) { layerSource = tries[t][0]; break; }
       } catch (e) {
         if (!sourceLogged) log("レイヤ一覧 " + tries[t][0] + " 失敗: " + e);
@@ -772,8 +767,7 @@ Item {
   function saveFeature(layer, wkt) {
     var c = cfg[mode];
     var item = (c.field !== "" && selectedIndex >= 0 && selectedIndex < typeItems.length) ? typeItems[selectedIndex] : null;
-    log("--- 保存 --- " + modeLabel(mode) + " " + layer.name + " 種別=" + (item ? item.label + "(" + item.value + ")" : "なし") +
-        " WKT(先頭120字)=" + wkt.substring(0, 120));
+    log("保存: " + modeLabel(mode) + " " + layer.name + " 種別=" + (item ? item.label + "(" + item.value + ")" : "なし"));
     try {
       layer.startEditing();
       var geom = GeometryUtils.createGeometryFromWkt(wkt);
@@ -782,12 +776,11 @@ Item {
         var fidx = -1;
         try { fidx = feature.fields.names.indexOf(c.field); } catch (e1) {}
         if (fidx < 0) fidx = fieldNames(layer).indexOf(c.field);
-        if (fidx >= 0) log("setAttribute=" + feature.setAttribute(fidx, item.value));
+        if (fidx >= 0) feature.setAttribute(fidx, item.value);
         else log("種別フィールドが見つからない: " + c.field);
       }
-      log("addFeature=" + LayerUtils.addFeature(layer, feature));
+      LayerUtils.addFeature(layer, feature);
       var committed = layer.commitChanges();
-      log("commitChanges=" + committed);
       if (!committed) {
         var errs = "";
         try { errs = layer.commitErrors(); } catch (e2) {}
@@ -921,7 +914,7 @@ Item {
     }
     if (maxX - minX < 15 && maxY - minY < 15) { log("範囲が小さすぎるため無視 (" + Math.round(maxX - minX) + "x" + Math.round(maxY - minY) + "px)"); return; }
     var hit = findSelfIntersection(sv);
-    log("範囲の自己交差: " + (hit ? "あり(辺 " + hit[0] + " と " + hit[1] + ") → make_valid で補正" : "なし"));
+    if (hit) log("範囲が自己交差 → make_valid で補正");
     var layer = selectLayer();
     if (!layer) { toast(tl("範囲選択の対象レイヤが見つかりません", "Select target layer not found")); return; }
     var lv = toLayerCrs(verts, layer);
@@ -934,51 +927,31 @@ Item {
     trySelect(layer, expr, verts.length);
   }
 
-  property bool dumped: false   // メンバー一覧のログは最初の1回だけ出す
-
-  // QField の地物一覧に範囲内の地物を出し、すべて選択状態にする(デバッグ版)。
+  // QField の地物一覧に範囲内の地物を出し、すべて選択状態にする。
+  // (featureForm.model の setFeatures / clearSelection / toggleSelectedItem を使う。実機で確認済み)
   function trySelect(layer, expr, nVerts) {
-    log("--- 範囲選択 --- 対象=" + layer.name + " 頂点数=" + nVerts + " 式(先頭160字)=" + expr.substring(0, 160));
-    var re = /select|model|state|multi|feature|show|toggle|set|append|clear|count|open|visible/i;
-
-    // 1. QField の地物一覧(featureForm)とそのモデル
-    var ff = null;
-    try { ff = iface.findItemByObjectName("featureForm"); } catch (e) { log("featureForm 取得 例外: " + e); }
-    log("featureForm=" + (ff ? "あり" : "なし"));
-    if (ff && !dumped) dumpMembers(ff, re, "featureForm のメンバー");
-    var model = null;
-    try { model = ff ? ff.model : null; } catch (e1) { log("featureForm.model 例外: " + e1); }
-    log("featureForm.model=" + (model ? "あり" : "なし"));
-    if (model && !dumped) dumpMembers(model, re, "model のメンバー");
-    dumped = true;
-
+    var ff = null, model = null;
+    try { ff = iface.findItemByObjectName("featureForm"); model = ff ? ff.model : null; }
+    catch (e) { log("featureForm 取得 例外: " + e); }
     var listed = false;
     if (model) {
-      try { model.setFeatures(layer, expr); listed = true; log("model.setFeatures(layer, 式) 成功"); }
-      catch (e2) { log("model.setFeatures(layer, 式) 失敗: " + e2); }
-      log("model 件数: count=" + safe(function() { return model.count; }) +
-          " rowCount=" + safe(function() { return model.rowCount(); }));
+      try { model.setFeatures(layer, expr); listed = true; }
+      catch (e2) { log("範囲選択: setFeatures 失敗: " + e2); }
     }
+    var n = 0;
     if (listed && ff) {
-      try { ff.state = "FeatureList"; log("featureForm.state → " + safe(function() { return ff.state; })); }
-      catch (e3) { log("featureForm.state 設定失敗: " + e3); }
-      try { ff.multiSelection = true; log("featureForm.multiSelection → " + safe(function() { return ff.multiSelection; })); }
-      catch (e4) { log("multiSelection 設定失敗: " + e4); }
+      try { ff.state = "FeatureList"; } catch (e3) { log("featureForm.state 設定失敗: " + e3); }
+      try { ff.multiSelection = true; } catch (e4) { log("multiSelection 設定失敗: " + e4); }
       // 前回の選択が残っていると toggleSelectedItem で逆に外れるので、先に全部外す
-      log("clearSelection 前の selectedCount=" + safe(function() { return model.selectedCount; }));
       try { model.clearSelection(); } catch (e45) { log("clearSelection 失敗: " + e45); }
-      log("clearSelection 後の selectedCount=" + safe(function() { return model.selectedCount; }));
-      var n = 0;
       try { n = model.rowCount(); } catch (e5) {}
-      var done = 0;
       for (var i = 0; i < n; i++) {
-        try { model.toggleSelectedItem(i); done++; }
+        try { model.toggleSelectedItem(i); }
         catch (e6) { log("toggleSelectedItem(" + i + ") 失敗: " + e6); break; }
       }
-      log("toggleSelectedItem 実行=" + done + "/" + n + " selectedCount=" + safe(function() { return model.selectedCount; }));
     }
-
-    toast(tl("範囲選択: ", "Select: ") + (listed ? safe(function() { return model.rowCount(); }) + tl("件", " features")
+    log("範囲選択: " + layer.name + " 頂点数=" + nVerts + " → " + (listed ? n + "件" : "一覧に出せない"));
+    toast(tl("範囲選択: ", "Select: ") + (listed ? n + tl("件", " features")
                                          : tl("一覧に出せませんでした(ログを確認)", "could not list features (see log)")));
   }
 
@@ -1036,13 +1009,11 @@ Item {
       onTapped: function(eventPoint) {
         var p = eventPoint.position, pp = eventPoint.pressPosition;
         var moved = Math.sqrt((p.x - pp.x) * (p.x - pp.x) + (p.y - pp.y) * (p.y - pp.y));
-        plugin.log("指のタップ: 位置=(" + Math.round(p.x) + "," + Math.round(p.y) + ") 移動=" + Math.round(moved) + "px 指の本数=" + overlay.touchCount);
         if (overlay.gestureMulti) { plugin.log("2本指の操作だったため置かない"); overlay.gestureMulti = false; return; }
         if (moved >= 20) { plugin.log("指が動いたためポイントを置かない"); return; }
         if (overlay.validPos(pp)) plugin.stampAt(pp);
         else if (overlay.validPos(p)) plugin.stampAt(p);
       }
-      onCanceled: plugin.log("指のタップが取り消された(地図の操作に移った)")
     }
 
     // 書いている線のプレビュー。地図座標で持っているので、地図を動かしても追従する。
@@ -1098,8 +1069,6 @@ Item {
           // 指では押した位置が当てにならないことがあるので、今の位置を基準にする
           overlay.startPos = overlay.validPos(c) ? Qt.point(c.x, c.y) : overlay.pointPos;
           if (overlay.touchCount > 0 && overlay.startPos) overlay.pointPos = overlay.startPos;
-          plugin.log("押した: 指の本数=" + overlay.touchCount + " pressPosition=(" + Math.round(p.x) + "," + Math.round(p.y) +
-                     ") position=(" + Math.round(c.x) + "," + Math.round(c.y) + ")");
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
           else if (plugin.mode === "select") plugin.lassoStart(p);
         } else {
@@ -1124,8 +1093,7 @@ Item {
           overlay.startPos = null;
         }
       }
-      // 離した後にも届くことがあるので、ここでは印を付けない(ログだけ)
-      onCanceled: plugin.log("canceled(描画中=" + active + " 指の本数=" + overlay.touchCount + ")")
+      // 注意: canceled は離した後にも届くことがあるので、ここでは「2本指」の印を付けない(v0.12 の不具合)
       onCentroidChanged: {
         if (!active) return;
         var p = centroid.position;
@@ -1288,7 +1256,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.20)"
+    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings")
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1416,7 +1384,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.20)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.0)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1528,7 +1496,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.20");
+    log("プラグイン読み込み完了 v1.0");
     detectLanguage();
     initStore();
     loadGlobal();
