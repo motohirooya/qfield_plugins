@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.1
+// Version: 1.2
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.2  デバッグログのボタンは共通の設定(折りたたみボタンの長押し)だけにし、各ツールの設定からは外す
 //   2026-12-09 v1.1  範囲選択の不具合を修正(実機の画面収録より): 地物の一覧が0件で開いたままだと、
 //                    次に囲んでも0件になっていた。選択し直す前に一覧を空にして閉じる。
 //                    ペンで軽く触れたら選択を解除して一覧を閉じる。0件のときも一覧を閉じる(実機で確認済み)
@@ -1408,11 +1409,6 @@ Item {
       Label { visible: settingsDialog.editMode !== "select"; text: plugin.tl("種別フィールド(値マップ)", "Type field (Value Map)") }
       ComboBox { id: fieldCombo; visible: settingsDialog.editMode !== "select"; Layout.fillWidth: true }
 
-      Button {
-        text: plugin.tl("デバッグログ", "Debug log")
-        Layout.fillWidth: true
-        onClicked: { settingsDialog.close(); debugDialog.open(); }
-      }
     }
   }
 
@@ -1423,7 +1419,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.1)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.2)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1535,7 +1531,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.1");
+    log("プラグイン読み込み完了 v1.2");
     detectLanguage();
     initStore();
     loadGlobal();
