@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.16 (デバッグ版)
+// Version: 0.17 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v0.17 英語に対応(#4)。QField の言語設定が日本語なら日本語、それ以外は英語で表示する。
+//                   言語の読み方(QField の設定値 / Qt.uiLanguage / 端末のロケール)は実機で確かめるため、ログに出す
 //   2026-12-09 v0.16 折りたたみボタンの絵をさらに大きくする(0.78倍 → 0.85倍)。印は白い丸をやめ、三角だけにする
 //   2026-12-09 v0.15 - 指でポイントを置けない不具合を修正(実機ログより): ドラッグ用の仕組みは指が動かないと
 //                     反応せず、タップでは何も起きていなかった。指のポイントはタップ用の仕組み(TapHandler)で置く
@@ -123,7 +125,7 @@ Item {
   property bool fingerAllowed: inputMode === "finger"
 
   function inputModeLabel(m) {
-    return m === "finger" ? "指でも描く" : "ペンのみ";
+    return m === "finger" ? tl("指でも描く", "Finger too") : tl("ペンのみ", "Pen only");
   }
 
   // 種別ボタンの表示用(今のモードの設定を写したもの)
@@ -153,9 +155,30 @@ Item {
     try { mainWindow.displayToast(msg); } catch (e) { log("toast失敗: " + e); }
   }
 
+  // ---- 表示言語(日本語 / 英語) ----
+  // QField の言語設定が日本語なら日本語、それ以外は英語。
+  property bool isJa: true
+  function tl(ja, en) { return isJa ? ja : en; }   // (t だとローカル変数 t と衝突するため tl)
+
+  // 言語の読み方を順に試し、結果をログに出す(実機で確認するため)
+  function detectLanguage() {
+    var cands = [];
+    try { var cl = settings.value("customLanguage", ""); cands.push(["settings.customLanguage", cl]); } catch (e) { log("settings.customLanguage 失敗: " + e); }
+    try { cands.push(["Qt.uiLanguage", Qt.uiLanguage]); } catch (e1) {}
+    try { cands.push(["Qt.locale().uiLanguages[0]", Qt.locale().uiLanguages[0]]); } catch (e2) {}
+    try { cands.push(["Qt.locale().name", Qt.locale().name]); } catch (e3) {}
+    var lang = "";
+    for (var i = 0; i < cands.length; i++) {
+      log("言語の候補 " + cands[i][0] + " = " + cands[i][1]);
+      if (lang === "" && cands[i][1] !== undefined && cands[i][1] !== null && String(cands[i][1]) !== "") lang = String(cands[i][1]);
+    }
+    isJa = lang.toLowerCase().indexOf("ja") === 0;
+    log("表示言語: " + (isJa ? "日本語" : "English") + " (" + lang + ")");
+  }
+
   function modeLabel(m) {
-    return m === "point" ? "ポイント" : m === "line" ? "ライン" : m === "polygon" ? "ポリゴン" :
-           m === "select" ? "範囲選択" : "なし";
+    return m === "point" ? tl("ポイント", "Point") : m === "line" ? tl("ライン", "Line") :
+           m === "polygon" ? tl("ポリゴン", "Polygon") : m === "select" ? tl("範囲選択", "Select") : tl("なし", "None");
   }
 
   function safe(fn) {
@@ -383,7 +406,7 @@ Item {
     var out = [];
     for (var i = 0; i < names.length; i++) {
       var l = layerByName(names[i]);
-      out.push(names[i] + (l && !isLayerVisible(l) ? "(非表示)" : ""));
+      out.push(names[i] + (l && !isLayerVisible(l) ? tl("(非表示)", " (hidden)") : ""));
     }
     return out;
   }
@@ -613,7 +636,7 @@ Item {
       mode = "";
       syncPalette();
       log(modeLabel(m) + " オフ");
-      toast(modeLabel(m) + " オフ");
+      toast(modeLabel(m) + tl(" オフ", " off"));
       return;
     }
     if (m === "select") {
@@ -621,15 +644,15 @@ Item {
       if (!sl) {
         mode = "";
         syncPalette();
-        toast("範囲選択の対象レイヤを選んでください");
+        toast(tl("範囲選択の対象レイヤを選んでください", "Choose a target layer for Select"));
         openSettings("select", true);
         return;
       }
       mode = "select";
       syncPalette();
-      if (!isLayerVisible(sl)) toast("注意: 対象レイヤ「" + sl.name + "」は非表示です");
+      if (!isLayerVisible(sl)) toast(tl("注意: 対象レイヤ「" + sl.name + "」は非表示です", "Note: target layer \"" + sl.name + "\" is hidden"));
       log("範囲選択 オン 対象=" + sl.name + " (" + (cfg.select.target === "output" ? "出力先: " + modeLabel(lastDrawMode) : "選んだレイヤ") + ")");
-      toast("範囲選択 オン → " + sl.name);
+      toast(tl("範囲選択 オン → ", "Select on → ") + sl.name);
       return;
     }
     var c = cfg[m];
@@ -637,7 +660,7 @@ Item {
     if (!layer) {
       mode = "";
       syncPalette();
-      toast(modeLabel(m) + "の出力先レイヤを選んでください");
+      toast(tl(modeLabel(m) + "の出力先レイヤを選んでください", "Choose an output layer for " + modeLabel(m)));
       openSettings(m, true);
       return;
     }
@@ -647,9 +670,9 @@ Item {
     syncPalette();
     log(modeLabel(m) + " オン 出力先=" + c.layer + " wkbType=" + safeWkb(layer) +
         " 種別=" + (c.field === "" ? "(種別なし)" : c.field + " " + c.items.length + "件"));
-    toast(modeLabel(m) + " オン → " + c.layer +
-          (c.field === "" ? "" : " / " + c.field + " " + c.items.length + "件") +
-          (isLayerVisible(layer) ? "" : "(非表示のレイヤです)"));
+    toast(modeLabel(m) + tl(" オン → ", " on → ") + c.layer +
+          (c.field === "" ? "" : " / " + c.field + " " + c.items.length + tl("件", " types")) +
+          (isLayerVisible(layer) ? "" : tl("(非表示のレイヤです)", " (hidden layer)")));
   }
 
   function safeWkb(layer) {
@@ -676,10 +699,10 @@ Item {
   function currentLayer() {
     if (mode === "") return null;
     var layer = layerByName(cfg[mode].layer);
-    if (!layer) { toast("出力先レイヤが見つかりません: " + cfg[mode].layer); return null; }
+    if (!layer) { toast(tl("出力先レイヤが見つかりません: ", "Output layer not found: ") + cfg[mode].layer); return null; }
     var t = 0;
     try { t = layer.wkbType(); } catch (e) {}
-    if (!wkbMatches(mode, t)) { toast("出力先の形が合いません: " + layer.name); return null; }
+    if (!wkbMatches(mode, t)) { toast(tl("出力先の形が合いません: ", "Output layer has a different geometry type: ") + layer.name); return null; }
     return layer;
   }
 
@@ -697,7 +720,7 @@ Item {
       return out;
     } catch (e) {
       log("CRS変換に失敗(未変換のまま): " + e);
-      toast("注意: CRSが違うため位置がずれる可能性があります");
+      toast(tl("注意: CRSが違うため位置がずれる可能性があります", "Note: CRS differs, positions may be shifted"));
       return verts;
     }
   }
@@ -727,13 +750,13 @@ Item {
         try { errs = layer.commitErrors(); } catch (e2) {}
         log("commitErrors=" + errs);
         try { layer.rollBack(); } catch (e3) {}
-        toast("保存に失敗しました");
+        toast(tl("保存に失敗しました", "Failed to save"));
         return;
       }
       try { layer.triggerRepaint(); } catch (e4) {}
     } catch (e5) {
       log("保存処理で例外: " + e5);
-      toast("保存でエラーが起きました");
+      toast(tl("保存でエラーが起きました", "An error occurred while saving"));
     }
   }
 
@@ -746,7 +769,7 @@ Item {
   function stampAt(pos) {
     if (onPalette(pos)) return;
     if (cfg.point.field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
-      toast("種別が読めていません(長押しで設定)");
+      toast(tl("種別が読めていません(長押しで設定)", "Types not loaded (long-press for settings)"));
       return;
     }
     var layer = currentLayer();
@@ -794,11 +817,11 @@ Item {
     if (lineIgnored) { lineIgnored = false; return; }
     var isPoly = mode === "polygon";
     if (verts.length < (isPoly ? 3 : 2)) {   // タップや短すぎる線は保存しない
-      if (isPoly && verts.length > 0) toast("ポリゴンには3点以上が必要です");
+      if (isPoly && verts.length > 0) toast(tl("ポリゴンには3点以上が必要です", "A polygon needs at least 3 points"));
       return;
     }
     if (cfg[mode].field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
-      toast("種別が読めていません(長押しで設定)");
+      toast(tl("種別が読めていません(長押しで設定)", "Types not loaded (long-press for settings)"));
       return;
     }
     if (isPoly) {
@@ -808,7 +831,7 @@ Item {
       var hit = findSelfIntersection(sv);
       if (hit) {
         log("自己交差あり: 辺 " + hit[0] + " と 辺 " + hit[1] + " (頂点数=" + verts.length + ")");
-        toast("自己交差しているため保存しませんでした");
+        toast(tl("自己交差しているため保存しませんでした", "Not saved: the polygon intersects itself"));
         return;
       }
     }
@@ -857,7 +880,7 @@ Item {
     var hit = findSelfIntersection(sv);
     log("範囲の自己交差: " + (hit ? "あり(辺 " + hit[0] + " と " + hit[1] + ") → make_valid で補正" : "なし"));
     var layer = selectLayer();
-    if (!layer) { toast("範囲選択の対象レイヤが見つかりません"); return; }
+    if (!layer) { toast(tl("範囲選択の対象レイヤが見つかりません", "Select target layer not found")); return; }
     var lv = toLayerCrs(verts, layer);
     var parts = [];
     for (var i = 0; i < lv.length; i++) parts.push(lv[i].x + " " + lv[i].y);
@@ -912,7 +935,8 @@ Item {
       log("toggleSelectedItem 実行=" + done + "/" + n + " selectedCount=" + safe(function() { return model.selectedCount; }));
     }
 
-    toast("範囲選択: " + (listed ? safe(function() { return model.rowCount(); }) + "件(ログを確認)" : "一覧に出せませんでした(ログを確認)"));
+    toast(tl("範囲選択: ", "Select: ") + (listed ? safe(function() { return model.rowCount(); }) + tl("件", " features")
+                                         : tl("一覧に出せませんでした(ログを確認)", "could not list features (see log)")));
   }
 
   function toScreen(v) {
@@ -1111,7 +1135,7 @@ Item {
           width: parent.width
           wrapMode: Text.WordWrap
           color: "white"
-          text: "種別が読めません。長押しで設定を確認"
+          text: plugin.tl("種別が読めません。長押しで設定を確認", "Types not loaded. Long-press to check settings")
         }
 
         Repeater {
@@ -1220,7 +1244,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.16)"
+    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.17)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1237,7 +1261,7 @@ Item {
       var order = layer ? plugin.fieldNames(layer) : [];
       list.sort(function(a, b) { return order.indexOf(a) - order.indexOf(b); });
       fieldList = list;
-      fieldCombo.model = ["(種別なし)"].concat(list);
+      fieldCombo.model = [plugin.tl("(種別なし)", "(No type)")].concat(list);
       var i = list.indexOf(preferField);
       if (i < 0 && preferField) {
         for (var j = 0; j < list.length; j++) if (list[j].toUpperCase() === String(preferField).toUpperCase()) { i = j; break; }
@@ -1252,14 +1276,14 @@ Item {
         var sc = plugin.cfg.select;
         targetCombo.currentIndex = sc.target === "layer" ? 1 : 0;
         allLayerNames = plugin.vectorLayerNames();
-        selLayerCombo.model = ["(選んでください)"].concat(plugin.layerLabels(allLayerNames));
+        selLayerCombo.model = [plugin.tl("(選んでください)", "(Choose)")].concat(plugin.layerLabels(allLayerNames));
         var si = allLayerNames.indexOf(sc.layer);
         selLayerCombo.currentIndex = si >= 0 ? si + 1 : 0;
         return;
       }
       var c = plugin.cfg[editMode];
       layerNames = plugin.layerNamesFor(editMode);
-      layerCombo.model = ["(選んでください)"].concat(plugin.layerLabels(layerNames));
+      layerCombo.model = [plugin.tl("(選んでください)", "(Choose)")].concat(plugin.layerLabels(layerNames));
       var li = layerNames.indexOf(c.layer);
       layerCombo.currentIndex = li >= 0 ? li + 1 : 0;
       refreshFields(layerCombo.currentIndex, c.field);
@@ -1299,12 +1323,13 @@ Item {
       spacing: 8
 
       // 範囲選択の設定
-      Label { visible: settingsDialog.editMode === "select"; text: "対象レイヤ" }
+      Label { visible: settingsDialog.editMode === "select"; text: plugin.tl("対象レイヤ", "Target layer") }
       ComboBox {
         id: targetCombo
         visible: settingsDialog.editMode === "select"
         Layout.fillWidth: true
-        model: ["出力先レイヤ(最後に使ったポイント/ライン/ポリゴン)", "レイヤを選ぶ"]
+        model: [plugin.tl("出力先レイヤ(最後に使ったポイント/ライン/ポリゴン)", "Output layer (last used Point/Line/Polygon)"),
+                plugin.tl("レイヤを選ぶ", "Choose a layer")]
       }
       ComboBox {
         id: selLayerCombo
@@ -1313,7 +1338,7 @@ Item {
       }
 
       // ポイント/ラインの設定
-      Label { visible: settingsDialog.editMode !== "select"; text: "出力先レイヤ(必須)" }
+      Label { visible: settingsDialog.editMode !== "select"; text: plugin.tl("出力先レイヤ(必須)", "Output layer (required)") }
       ComboBox {
         id: layerCombo
         visible: settingsDialog.editMode !== "select"
@@ -1326,14 +1351,14 @@ Item {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: "red"
-        text: "表示中の" + plugin.modeLabel(settingsDialog.editMode) + "レイヤがありません。"
+        text: plugin.tl(plugin.modeLabel(settingsDialog.editMode) + "レイヤがありません。", "No " + plugin.modeLabel(settingsDialog.editMode).toLowerCase() + " layer in this project.")
       }
 
-      Label { visible: settingsDialog.editMode !== "select"; text: "種別フィールド(値マップ)" }
+      Label { visible: settingsDialog.editMode !== "select"; text: plugin.tl("種別フィールド(値マップ)", "Type field (Value Map)") }
       ComboBox { id: fieldCombo; visible: settingsDialog.editMode !== "select"; Layout.fillWidth: true }
 
       Button {
-        text: "デバッグログ"
+        text: plugin.tl("デバッグログ", "Debug log")
         Layout.fillWidth: true
         onClicked: { settingsDialog.close(); debugDialog.open(); }
       }
@@ -1347,7 +1372,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.16)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.17)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1379,16 +1404,18 @@ Item {
         visible: commonDialog.firstRun
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: "はじめに、描き方を選んでください。あとから折りたたみボタンの長押しで変えられます。"
+        text: plugin.tl("はじめに、描き方を選んでください。あとから折りたたみボタンの長押しで変えられます。",
+                       "First, choose how to draw. You can change it later by long-pressing the menu button.")
       }
-      Label { text: "入力方法" }
+      Label { text: plugin.tl("入力方法", "Input method") }
       ComboBox {
         id: inputCombo
         Layout.fillWidth: true
-        model: ["ペンのみ(指で地図を動かす)", "指でも描く(2本指で地図を動かす)"]
+        model: [plugin.tl("ペンのみ(指で地図を動かす)", "Pen only (move the map with fingers)"),
+                plugin.tl("指でも描く(2本指で地図を動かす)", "Finger too (move the map with two fingers)")]
       }
       Button {
-        text: "入力方法をリセット(初回の設定画面に戻す)"
+        text: plugin.tl("入力方法をリセット(初回の設定画面に戻す)", "Reset input method (show the first-run screen)")
         Layout.fillWidth: true
         visible: !commonDialog.firstRun
         onClicked: {
@@ -1400,7 +1427,7 @@ Item {
         }
       }
       Button {
-        text: "デバッグログ"
+        text: plugin.tl("デバッグログ", "Debug log")
         Layout.fillWidth: true
         onClicked: { commonDialog.close(); debugDialog.open(); }
       }
@@ -1415,7 +1442,7 @@ Item {
     anchors.centerIn: parent
     width: parent ? parent.width - 30 : 400
     height: parent ? parent.height - 80 : 500
-    title: "デバッグログ"
+    title: plugin.tl("デバッグログ", "Debug log")
     standardButtons: Dialog.Close
 
     onAboutToShow: logArea.text = plugin.logLines.join("\n")
@@ -1438,12 +1465,12 @@ Item {
       RowLayout {
         Layout.fillWidth: true
         Button {
-          text: "全てコピー"
+          text: plugin.tl("全てコピー", "Copy all")
           Layout.fillWidth: true
-          onClicked: { logArea.selectAll(); logArea.copy(); logArea.deselect(); plugin.toast("コピーしました"); }
+          onClicked: { logArea.selectAll(); logArea.copy(); logArea.deselect(); plugin.toast(plugin.tl("コピーしました", "Copied")); }
         }
         Button {
-          text: "消去"
+          text: plugin.tl("消去", "Clear")
           Layout.fillWidth: true
           onClicked: { plugin.logLines = []; logArea.text = ""; }
         }
@@ -1457,7 +1484,8 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.16");
+    log("プラグイン読み込み完了 v0.17");
+    detectLanguage();
     initStore();
     loadGlobal();
   }

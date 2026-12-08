@@ -5,7 +5,18 @@ Pen Auto Split(ペンで線)と Point Stamp(ペンで点)を1つにまとめた�
 
 Author: motohirooya / License: MIT
 
-## インストール
+## English
+
+Pen Sketch is a QField plugin for drawing points, lines and polygons with a pen (or a finger) and saving them as features without opening the attribute form.
+
+- Tap the menu button to show/hide the tools (Point, Line, Polygon, Select). Long-press it for common settings (input method: pen only / finger too).
+- Tap a tool to turn it on; long-press it to choose the output layer and the type field (a field with a Value Map). Settings are remembered per project.
+- Point: placed where the pen touches (or where you tap with a finger). Line / Polygon: saved when you lift the pen. A self-intersecting polygon is not saved.
+- Select: draw a lasso to select the features it touches in QField's feature list.
+- The UI is shown in Japanese when QField's language is Japanese, otherwise in English.
+
+Install: QField Settings → Plugins → "Install plugin from URL" with `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
+
 
 QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
 
@@ -40,6 +51,7 @@ QField の 設定 → プラグイン →「URLからプラグインをインス
 
 ## 履歴
 
+- 2026-12-09 v0.17 英語に対応(QField の言語設定が日本語以外なら英語で表示)(デバッグ版)
 - 2026-12-09 v0.16 折りたたみボタンの絵を大きく(デバッグ版)
 - 2026-12-09 v0.15 指でポイントを置けない不具合を修正、入力方法の自動判定を廃止(デバッグ版)
 - 2026-12-08 v0.14 指でポイントを置けない不具合を修正、折りたたみボタンの絵を大きく(デバッグ版)
