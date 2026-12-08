@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.13 (デバッグ版)
+// Version: 0.14 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,10 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.14 - 指でポイントを置けない不具合を修正(実機ログより): 指のタップで移動量が数百pxと
+//                     計算されていた。押した位置(pressPosition)が指では当てにならないとみて、
+//                     動き始めた最初の位置を基準に移動量を測る。しきい値は 12px → 20px
+//                   - 折りたたみボタンの絵を大きくする(0.67倍 → 0.78倍)
 //   2026-12-08 v0.13 - ペンの線が数点で切れる不具合を修正(実機ログより): v0.11 で他の操作への横取りを
 //                     許したため、描画中に QField 側に横取りされていた。横取りは指が2本触れているときだけ許す
 //                   - 初めて使うとき(入力方法が未設定のとき)は、先に共通の設定画面を出す
@@ -936,7 +940,8 @@ Item {
     property bool gestureFinger: false   // 指で操作しているか
     property bool gestureMulti: false    // 2本目の指が触れたか(地図操作とみなして描きかけを捨てる)
     property var pointPos: null          // ポイントを置く位置(最初の有効な位置)
-    property real movedMax: 0            // 押した位置からの最大移動量(px)
+    property real movedMax: 0            // 最初の位置からの最大移動量(px)
+    property var startPos: null          // 移動量を測る基準(最初に得た有効な位置)
 
     // 指の本数を数える(passive に見るだけで、地図の操作は奪わない)
     property int touchCount: (touchProbe1.active ? 1 : 0) + (touchProbe2.active ? 1 : 0)
@@ -1006,10 +1011,16 @@ Item {
       onActiveChanged: {
         if (active) {
           var p = centroid.pressPosition;
+          var c = centroid.position;
           // 「2本指」の印は描き始めの時点の指の本数で決め直す(前の操作の印を残さない)
           overlay.gestureMulti = overlay.touchCount >= 2;
           overlay.movedMax = 0;
           overlay.pointPos = overlay.validPos(p) ? Qt.point(p.x, p.y) : null;
+          // 指では押した位置が当てにならないことがあるので、今の位置を基準にする
+          overlay.startPos = overlay.validPos(c) ? Qt.point(c.x, c.y) : overlay.pointPos;
+          if (overlay.touchCount > 0 && overlay.startPos) overlay.pointPos = overlay.startPos;
+          plugin.log("押した: 指の本数=" + overlay.touchCount + " pressPosition=(" + Math.round(p.x) + "," + Math.round(p.y) +
+                     ") position=(" + Math.round(c.x) + "," + Math.round(c.y) + ")");
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
           else if (plugin.mode === "select") plugin.lassoStart(p);
         } else {
@@ -1021,7 +1032,7 @@ Item {
             plugin.log("2本指の操作だったため保存しない");
           } else if (plugin.mode === "point") {
             // 指のときは、ほぼ動かさずに離したときだけ置く(地図を動かす操作と区別する)
-            if (overlay.pointPos && (!finger || overlay.movedMax < 12)) plugin.stampAt(overlay.pointPos);
+            if (overlay.pointPos && (!finger || overlay.movedMax < 20)) plugin.stampAt(overlay.pointPos);
             else if (finger) plugin.log("指が動いたためポイントを置かない(" + Math.round(overlay.movedMax) + "px)");
           } else if (plugin.mode === "line" || plugin.mode === "polygon") {
             plugin.strokeEnd();
@@ -1031,6 +1042,7 @@ Item {
           overlay.gestureMulti = false;
           overlay.gestureFinger = overlay.touchCount > 0;
           overlay.pointPos = null;
+          overlay.startPos = null;
         }
       }
       // 離した後にも届くことがあるので、ここでは印を付けない(ログだけ)
@@ -1040,8 +1052,9 @@ Item {
         var p = centroid.position;
         if (overlay.validPos(p)) {
           if (!overlay.pointPos) overlay.pointPos = Qt.point(p.x, p.y);
-          var pp = centroid.pressPosition;
-          if (overlay.validPos(pp)) overlay.movedMax = Math.max(overlay.movedMax, Math.sqrt((p.x - pp.x) * (p.x - pp.x) + (p.y - pp.y) * (p.y - pp.y)));
+          if (!overlay.startPos) overlay.startPos = Qt.point(p.x, p.y);
+          var sp = overlay.startPos;
+          overlay.movedMax = Math.max(overlay.movedMax, Math.sqrt((p.x - sp.x) * (p.x - sp.x) + (p.y - sp.y) * (p.y - sp.y)));
         }
         if (overlay.gestureMulti) return;
         if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeMove(p);
@@ -1195,7 +1208,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.13)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.14)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1322,7 +1335,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.13)"
+    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.14)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1440,7 +1453,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.13");
+    log("プラグイン読み込み完了 v0.14");
     initStore();
     loadGlobal();
   }
