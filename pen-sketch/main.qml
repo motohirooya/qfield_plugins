@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.5 (デバッグ版)
+// Version: 0.6 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,6 +34,10 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.6 非表示レイヤを選択肢に出す方法を変更(実機ログより):
+//                   凡例のモデルは折りたたまれたグループの中のレイヤを含まないため、
+//                   ProjectUtils.mapLayers / layerTreeRoot からプロジェクトの全レイヤを取る方法を試す。
+//                   表示にするときは、親グループも含めて表示にする
 //   2026-12-08 v0.5 - 出力先が未選択で設定を開いたとき、OK でそのツールをオンにする
 //                   - 各ツールの出力先レイヤ・種別フィールド・選んだ種別をプロジェクトごとに記憶する
 //                   - 非表示のレイヤも選択肢に出す(QField の凡例のモデルから読む)。選んだら表示をオンにする
@@ -266,43 +270,76 @@ Item {
     return null;
   }
 
-  function allVectorLayers() {
-    var out = [], seen = {};
-    var tm = layerTreeModel();
-    if (tm) {
-      if (!treeDumped) dumpMembers(tm, /visib|layer|set|find|count|data|index|row/i, "layerTree のメンバー");
-      var n = 0;
-      try { n = tm.rowCount(); } catch (e) { log("layerTree.rowCount 失敗: " + e); }
-      for (var r = 0; r < n; r++) {
-        var idx = null;
-        try { idx = tm.index(r, 0); } catch (e1) { continue; }
-        var lyr = null, dump = [];
-        for (var role = 256; role <= 300; role++) {
-          var v;
-          try { v = tm.data(idx, role); } catch (e2) { continue; }
-          if (v === undefined || v === null || v === "") continue;
-          if (!treeDumped && r < 3) dump.push(role + "=" + brief(v));
-          if (lyr === null && typeof v === "object") {
-            try { if (typeof v.wkbType === "function") { v.wkbType(); lyr = v; } } catch (e3) {}
-          }
-        }
-        if (!treeDumped && r < 3) log("layerTree 行" + r + ": " + dump.join(" | "));
-        if (lyr) {
-          var nm = String(lyr.name);
-          if (!seen[nm]) { seen[nm] = true; out.push({ name: nm, layer: lyr, row: r }); }
-        }
-      }
-      if (!treeDumped) log("layerTree 行数=" + n + " / ベクタレイヤ=" + out.length + ": " + out.map(function(o) { return o.name; }).join(", "));
-      treeDumped = true;
+  property bool sourceLogged: false
+  property string layerSource: ""   // どの方法でレイヤ一覧を取れたか(ログ用)
+
+  // ベクタレイヤか(wkbType が呼べるか)
+  function asVector(v) {
+    try { if (v && typeof v.wkbType === "function") { v.wkbType(); return v; } } catch (e) {}
+    return null;
+  }
+
+  // 方法1: ProjectUtils.mapLayers(qgisProject)(プロジェクトの全レイヤ)
+  function layersFromProjectUtils() {
+    var out = [];
+    var m = ProjectUtils.mapLayers(qgisProject);
+    for (var id in m) { var l = asVector(m[id]); if (l) out.push(l); }
+    return out;
+  }
+
+  // 方法2: qgisProject.layerTreeRoot() をたどる
+  function layersFromTreeRoot() {
+    var out = [];
+    var root = qgisProject.layerTreeRoot();
+    var ls = root.findLayers();
+    for (var i = 0; i < ls.length; i++) {
+      var l = null;
+      try { l = asVector(ls[i].layer()); } catch (e) { try { l = asVector(ls[i].layer); } catch (e2) {} }
+      if (l) out.push(l);
     }
-    if (out.length === 0) {
-      log("凡例から読めないので表示中のレイヤだけを使う");
+    return out;
+  }
+
+  // 方法3: QField の凡例のモデル(折りたたまれたグループの中は含まれない)
+  function layersFromLegend() {
+    var out = [];
+    var tm = layerTreeModel();
+    if (!tm) return out;
+    var n = tm.rowCount();
+    for (var r = 0; r < n; r++) {
+      var idx = tm.index(r, 0);
+      for (var role = 257; role <= 258; role++) {
+        var l = null;
+        try { l = asVector(tm.data(idx, role)); } catch (e) {}
+        if (l) { out.push(l); break; }
+      }
+    }
+    return out;
+  }
+
+  // 戻り値: [{ name, layer }](名前順、重複なし)
+  function allVectorLayers() {
+    if (!sourceLogged) dumpMembers(qgisProject, /layer|map|tree/i, "qgisProject のメンバー");
+    var tries = [
+      ["ProjectUtils.mapLayers", layersFromProjectUtils],
+      ["layerTreeRoot", layersFromTreeRoot],
+      ["凡例のモデル", layersFromLegend]
+    ];
+    var ls = [];
+    for (var t = 0; t < tries.length; t++) {
       try {
-        var ls = mapCanvas.mapSettings.layers;
-        for (var i = 0; i < ls.length; i++) {
-          try { ls[i].wkbType(); out.push({ name: String(ls[i].name), layer: ls[i], row: -1 }); } catch (e4) {}
-        }
-      } catch (e5) { log("mapSettings.layers 例外: " + e5); }
+        ls = tries[t][1]();
+        if (!sourceLogged) log("レイヤ一覧 " + tries[t][0] + ": " + ls.length + "件 " + ls.map(function(l) { return l.name; }).join(", "));
+        if (ls.length > 0) { layerSource = tries[t][0]; break; }
+      } catch (e) {
+        if (!sourceLogged) log("レイヤ一覧 " + tries[t][0] + " 失敗: " + e);
+      }
+    }
+    sourceLogged = true;
+    var out = [], seen = {};
+    for (var i = 0; i < ls.length; i++) {
+      var nm = String(ls[i].name);
+      if (!seen[nm]) { seen[nm] = true; out.push({ name: nm, layer: ls[i] }); }
     }
     out.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
     return out;
@@ -337,7 +374,10 @@ Item {
     return out;
   }
 
-  // 非表示のレイヤを表示にする。凡例のモデルの Visible を書き換える方法を試す。
+  // 非表示のレイヤを、親グループも含めて表示にする。
+  // 方法1: layerTreeRoot().findLayer(layer).setItemVisibilityCheckedParentRecursive(true)
+  // 方法2: 凡例のモデルで、レイヤの行と親グループの行の Visible を true にする
+  //        (折りたたまれたグループの中は行が無いので、先にすべて展開する)
   function ensureVisible(name) {
     if (!name) return;
     var l = layerByName(name);
@@ -345,30 +385,63 @@ Item {
     if (isLayerVisible(l)) return;
     log("レイヤ " + name + " は非表示 → 表示にする");
     var done = false;
-    var tm = layerTreeModel();
-    var all = allVectorLayers();
-    var row = -1;
-    for (var i = 0; i < all.length; i++) if (all[i].name === name) row = all[i].row;
-    var visRole;
-    try { visRole = FlatLayerTreeModel.Visible; } catch (e) { log("FlatLayerTreeModel.Visible 取得失敗: " + e); }
-    log("FlatLayerTreeModel.Visible=" + visRole + " / 行=" + row);
-    if (tm && row >= 0 && visRole !== undefined) {
-      try { done = tm.setData(tm.index(row, 0), true, visRole); log("layerTree.setData(Visible)=" + done); }
-      catch (e1) { log("layerTree.setData 失敗: " + e1); }
-    }
+    try {
+      var node = qgisProject.layerTreeRoot().findLayer(l);
+      try { node.setItemVisibilityCheckedParentRecursive(true); log("setItemVisibilityCheckedParentRecursive 成功"); }
+      catch (e0) { node.setItemVisibilityChecked(true); log("setItemVisibilityChecked 成功(親グループは未処理)"); }
+      done = true;
+    } catch (e1) { log("layerTreeRoot 経由で表示にできない: " + e1); }
+
     if (!done) {
-      try {
-        var node = qgisProject.layerTreeRoot().findLayer(l);
-        node.setItemVisibilityChecked(true);
-        done = true;
-        log("layerTreeRoot().findLayer().setItemVisibilityChecked(true) 成功");
-      } catch (e2) { log("layerTreeRoot 経由も失敗: " + e2); }
+      var tm = layerTreeModel();
+      var visRole = 263, lvlRole = 271;
+      try { if (FlatLayerTreeModel.Visible !== undefined) visRole = FlatLayerTreeModel.Visible; } catch (e2) {}
+      try { if (FlatLayerTreeModel.TreeLevel !== undefined) lvlRole = FlatLayerTreeModel.TreeLevel; } catch (e3) {}
+      log("凡例のモデルで表示にする: Visible role=" + visRole + " TreeLevel role=" + lvlRole);
+      if (tm) {
+        var row = findLegendRow(tm, l);
+        if (row < 0) {
+          try { tm.setAllCollapsed(false); log("凡例をすべて展開した"); } catch (e4) { log("setAllCollapsed 失敗: " + e4); }
+          row = findLegendRow(tm, l);
+        }
+        log("凡例のレイヤの行=" + row);
+        if (row >= 0) {
+          var level = Number(tm.data(tm.index(row, 0), lvlRole));
+          var targets = [row];
+          for (var r = row - 1; r >= 0 && level > 0; r--) {
+            var lv = Number(tm.data(tm.index(r, 0), lvlRole));
+            if (lv < level) { targets.push(r); level = lv; }   // 親グループ
+          }
+          for (var k = 0; k < targets.length; k++) {
+            try {
+              var ok = tm.setData(tm.index(targets[k], 0), true, visRole);
+              log("行 " + targets[k] + "(" + tm.data(tm.index(targets[k], 0), 262) + ")の Visible=true → " + ok);
+            } catch (e5) { log("setData 失敗: " + e5); }
+          }
+        }
+      }
     }
     Qt.callLater(function() {
       var ok = isLayerVisible(l);
       log("表示にした後の状態: " + (ok ? "表示" : "非表示のまま"));
       if (!ok) toast("レイヤ「" + name + "」を表示にできませんでした。凡例で表示にしてください");
     });
+  }
+
+  // 凡例のモデルで、そのレイヤの行番号を探す(無ければ -1)
+  function findLegendRow(tm, layer) {
+    var n = 0;
+    try { n = tm.rowCount(); } catch (e) { return -1; }
+    for (var r = 0; r < n; r++) {
+      var idx = tm.index(r, 0);
+      for (var role = 257; role <= 258; role++) {
+        try {
+          var v = tm.data(idx, role);
+          if (v && (v === layer || (v.id !== undefined && v.id === layer.id))) return r;
+        } catch (e) {}
+      }
+    }
+    return -1;
   }
 
   // ---- 設定の記憶(プロジェクトごと) ----
@@ -1079,7 +1152,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.5)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.6)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1245,7 +1318,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.5");
+    log("プラグイン読み込み完了 v0.6");
     initStore();
   }
 }
