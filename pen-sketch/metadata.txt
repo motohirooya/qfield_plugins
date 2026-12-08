@@ -1,7 +1,8 @@
 [general]
 name=Pen Sketch
-description=ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別も選べ、ペンで囲んで地物を選択できます(Pen Auto Split と Point Stamp の統合版)
+description=Draw points, lines and polygons with a pen (or a finger) and save them as features without the attribute form. Value Map types can be chosen, and features can be selected with a lasso.
+description[ja]=ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別も選べ、ペンで囲んで地物を選択できます
 author=motohirooya
 icon=icon.svg
-version=0.17
+version=0.18
 homepage=https://github.com/motohirooya/qfield_plugins

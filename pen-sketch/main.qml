@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.17 (デバッグ版)
+// Version: 0.18 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,9 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v0.18 - QField で言語を変えたとき、プラグインを再読み込みしなくても反映する
+//                     (ボタンを押したときや設定画面を開いたときに言語を読み直す)
+//                   - プラグインマネージャーの説明: 英語を基本にし、日本語は description[ja] で試す
 //   2026-12-09 v0.17 英語に対応(#4)。QField の言語設定が日本語なら日本語、それ以外は英語で表示する。
 //                   言語の読み方(QField の設定値 / Qt.uiLanguage / 端末のロケール)は実機で確かめるため、ログに出す
 //   2026-12-09 v0.16 折りたたみボタンの絵をさらに大きくする(0.78倍 → 0.85倍)。印は白い丸をやめ、三角だけにする
@@ -161,6 +164,22 @@ Item {
   function tl(ja, en) { return isJa ? ja : en; }   // (t だとローカル変数 t と衝突するため tl)
 
   // 言語の読み方を順に試し、結果をログに出す(実機で確認するため)
+  // 実機では QField の設定値 customLanguage が読めた(v0.17)。
+  // QField で言語を変えてもプラグインは読み直されないので、ボタンを押したときなどに呼んで反映する。
+  property string langCode: ""
+  property bool langLogged: false
+
+  function refreshLanguage() {
+    var lang = "";
+    try { lang = String(settings.value("customLanguage", "") || ""); } catch (e) {}
+    if (lang === "") { try { lang = String(Qt.uiLanguage || ""); } catch (e1) {} }
+    if (lang === "") { try { lang = String(Qt.locale().name || ""); } catch (e2) {} }
+    if (lang === langCode) return;
+    langCode = lang;
+    isJa = lang.toLowerCase().indexOf("ja") === 0;
+    log("表示言語を切り替え: " + (isJa ? "日本語" : "English") + " (" + lang + ")");
+  }
+
   function detectLanguage() {
     var cands = [];
     try { var cl = settings.value("customLanguage", ""); cands.push(["settings.customLanguage", cl]); } catch (e) { log("settings.customLanguage 失敗: " + e); }
@@ -173,6 +192,7 @@ Item {
       if (lang === "" && cands[i][1] !== undefined && cands[i][1] !== null && String(cands[i][1]) !== "") lang = String(cands[i][1]);
     }
     isJa = lang.toLowerCase().indexOf("ja") === 0;
+    langCode = lang;
     log("表示言語: " + (isJa ? "日本語" : "English") + " (" + lang + ")");
   }
 
@@ -622,6 +642,7 @@ Item {
 
   // ボタンを押したとき。同じ形ならオフ、違えば切り替え。出力先が未選択なら設定を開く(#8)。
   function toggleMode(m) {
+    refreshLanguage();
     // 初めて使うときは、先に入力方法を決めてもらう
     if (!inputModeSet && mode !== m) {
       pendingStart = m;
@@ -1180,8 +1201,8 @@ Item {
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
-    onClicked: plugin.setExpanded(!plugin.expanded)
-    onPressAndHold: commonDialog.open()
+    onClicked: { plugin.refreshLanguage(); plugin.setExpanded(!plugin.expanded); }
+    onPressAndHold: { plugin.refreshLanguage(); commonDialog.open(); }
   }
 
   // ---- ツールバーボタン: タップでモード切り替え、長押しで設定 ----
@@ -1231,6 +1252,7 @@ Item {
 
   // autoStart: 出力先が未選択でツールを押したときに開いた場合 true。OK でそのツールをオンにする
   function openSettings(m, autoStart) {
+    refreshLanguage();
     ensureLoaded();
     settingsDialog.editMode = m;
     settingsDialog.autoStart = !!autoStart;
@@ -1244,7 +1266,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.17)"
+    title: plugin.tl(plugin.modeLabel(editMode) + "の設定", plugin.modeLabel(editMode) + " settings") + " (v0.18)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1372,7 +1394,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.17)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v0.18)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1484,7 +1506,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.17");
+    log("プラグイン読み込み完了 v0.18");
     detectLanguage();
     initStore();
     loadGlobal();
