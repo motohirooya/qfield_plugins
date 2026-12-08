@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.15 (デバッグ版)
+// Version: 0.16 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v0.16 折りたたみボタンの絵をさらに大きくする(0.78倍 → 0.85倍)。印は白い丸をやめ、三角だけにする
 //   2026-12-09 v0.15 - 指でポイントを置けない不具合を修正(実機ログより): ドラッグ用の仕組みは指が動かないと
 //                     反応せず、タップでは何も起きていなかった。指のポイントはタップ用の仕組み(TapHandler)で置く
 //                   - 入力方法の自動判定をやめ、「ペンのみ」「指でも描く」をユーザーが選ぶ
@@ -1148,7 +1149,7 @@ Item {
   // 閉じている間も、オンのツールが分かるようにそのツールの絵にして色を付ける
   QfToolButton {
     id: menuButton
-    // 下側中央に三角の印。開いているときは「▲」、閉じているときは「▼」。
+    // 下側中央に三角の印(三角のみ)。開いているときは「▲」、閉じているときは「▼」。
     // 閉じていてツールがオンなら、そのツールの絵に「▼」
     iconSource: Qt.resolvedUrl(plugin.expanded ? "icon-menu-open.svg"
                                : (plugin.mode === "" ? "icon-menu-closed.svg" : "icon-menu-" + plugin.mode + ".svg"))
@@ -1219,7 +1220,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.15)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.16)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1346,7 +1347,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.15)"
+    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.16)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1456,7 +1457,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.15");
+    log("プラグイン読み込み完了 v0.16");
     initStore();
     loadGlobal();
   }
