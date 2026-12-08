@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.5
+// Version: 1.6
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.6  ラインのアイコンを鉛筆から、両端に丸の付いた曲線に変更(#13)
 //   2026-12-09 v1.5  リリース版(#6 シンボルの絵を実機で確認)。共通の設定のチェックボックスの説明が
 //                    画面幅で切れていたので、短くして補足を下の行に分ける
 //   2026-12-09 v1.4  シンボルの絵は共通の設定のチェックボックスでオン/オフ(初期値オフ)。
@@ -1527,7 +1528,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.5)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.6)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1663,7 +1664,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.5");
+    log("プラグイン読み込み完了 v1.6");
     detectLanguage();
     initStore();
     loadGlobal();
