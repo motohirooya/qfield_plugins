@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.10 (デバッグ版)
+// Version: 0.11 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -24,6 +24,7 @@
 //   3. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
 //      別の形のボタンを押すと切り替わる
 //   4. ペンで描く(指では従来どおり地図を動かせる)
+//   5. 折りたたみボタンをタップするとツールのボタンが開閉する。長押しで共通の設定(入力方法など)
 //
 // 前提:
 //   - ポイントの出力先は Point / MultiPoint、ラインは LineString / MultiLineString、
@@ -34,6 +35,11 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.11 - ツールボタンを折りたたみ式にする(タップで開閉、長押しで共通の設定)
+//                   - 共通の設定に「入力方法」(自動 / ペンのみ / 指でも描く)を追加。
+//                     自動: ペンを一度でも使った端末ではペンのみ、使っていなければ指でも描ける
+//                     指で描くとき: 指1本で描き、2本指で地図を動かす(2本目の指が触れたら描きかけを捨てる)
+//                   - ポイントは指を離したときに置く(指で描くときに地図操作と区別するため)
 //   2026-12-08 v0.10 種別ボタンをコンパクトにする(#7 スマートフォン用UI)。
 //                   横幅を約2/3(150→100px)、高さ 44→36px。文字がはみ出る場合は後ろを切る(…)
 //   2026-12-08 v0.9 - レイヤの選択肢で、表示中のレイヤを上(名前順)、非表示のレイヤを下に並べる
@@ -91,6 +97,17 @@ Item {
   })
 
   property string lastDrawMode: "point"   // 範囲選択で「出力先」を使うときの元になるモード
+
+  // ---- 共通の設定(端末ごとに記憶する) ----
+  property bool expanded: true            // ツールのボタンを開いているか
+  property string inputMode: "auto"       // "auto" / "pen"(ペンのみ) / "finger"(指でも描く)
+  property bool penSeen: false            // この端末でペンが使われたことがあるか
+  // 指でも描けるか
+  property bool fingerAllowed: inputMode === "finger" || (inputMode === "auto" && !penSeen)
+
+  function inputModeLabel(m) {
+    return m === "pen" ? "ペンのみ" : (m === "finger" ? "指でも描く" : "自動");
+  }
 
   // 種別ボタンの表示用(今のモードの設定を写したもの)
   property var typeItems: []
@@ -386,6 +403,35 @@ Item {
   function storeSet(m, k, v) {
     if (!store) return;
     try { store.setValue(projectKey() + "_" + m + "_" + k, v); } catch (e) { log("setValue 失敗: " + e); }
+  }
+
+  // 端末ごと(プロジェクトによらない)の値
+  function storeGetGlobal(k, def) {
+    if (!store) return def;
+    try { var v = store.value("global_" + k, def); return (v === undefined || v === null) ? def : String(v); }
+    catch (e) { return def; }
+  }
+  function storeSetGlobal(k, v) {
+    if (!store) return;
+    try { store.setValue("global_" + k, v); store.sync(); } catch (e) { log("setValue 失敗: " + e); }
+  }
+  function loadGlobal() {
+    expanded = storeGetGlobal("expanded", "true") !== "false";
+    inputMode = storeGetGlobal("inputMode", "auto");
+    penSeen = storeGetGlobal("penSeen", "false") === "true";
+    log("共通の設定: 入力方法=" + inputModeLabel(inputMode) + " ペン検出=" + (penSeen ? "済" : "未") +
+        " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
+  }
+  function setExpanded(v) {
+    expanded = v;
+    storeSetGlobal("expanded", v ? "true" : "false");
+  }
+  function markPenSeen() {
+    if (penSeen) return;
+    penSeen = true;
+    storeSetGlobal("penSeen", "true");
+    log("ペンを検出 → 以降は指で地図を動かす(入力方法=" + inputModeLabel(inputMode) + ")");
+    if (inputMode === "auto") toast("ペンを検出しました。以降は指で地図を動かせます");
   }
 
   function saveCfg(m) {
@@ -867,8 +913,35 @@ Item {
     visible: plugin.mode !== ""
     enabled: plugin.mode !== ""
 
-    // ポイントで、触れた位置が (0, 0) のときは最初の移動点を待つ
-    property bool waitingFirst: false
+    // ---- 1回の操作(押してから離すまで)の状態 ----
+    property bool gestureFinger: false   // 指で操作しているか
+    property bool gestureMulti: false    // 2本目の指が触れたか(地図操作とみなして描きかけを捨てる)
+    property var pointPos: null          // ポイントを置く位置(最初の有効な位置)
+    property real movedMax: 0            // 押した位置からの最大移動量(px)
+
+    // 指の本数を数える(passive に見るだけで、地図の操作は奪わない)
+    property int touchCount: (touchProbe1.active ? 1 : 0) + (touchProbe2.active ? 1 : 0)
+    onTouchCountChanged: {
+      if (touchCount >= 1) gestureFinger = true;
+      if (touchCount >= 2 && !gestureMulti) {
+        gestureMulti = true;
+        if (plugin.pendingVertices.length > 0) {
+          plugin.pendingVertices = [];
+          previewCanvas.requestPaint();
+        }
+        plugin.log("2本目の指 → 地図操作とみなして描きかけを捨てる");
+      }
+    }
+    PointHandler { id: touchProbe1; acceptedDevices: PointerDevice.TouchScreen }
+    PointHandler { id: touchProbe2; acceptedDevices: PointerDevice.TouchScreen }
+    // ペンが使われたかを調べる
+    PointHandler {
+      id: penProbe
+      acceptedDevices: PointerDevice.Stylus
+      onActiveChanged: if (active) plugin.markPenSeen()
+    }
+
+    function validPos(p) { return p && !isNaN(p.x) && !(p.x === 0 && p.y === 0); }
 
     // 書いている線のプレビュー。地図座標で持っているので、地図を動かしても追従する。
     Canvas {
@@ -900,42 +973,57 @@ Item {
       }
     }
 
-    // ペンだけを受け取る。指(タッチ)は受け取らないので地図を動かせる。
+    // ペンで描く。入力方法で指でも描ける場合は指1本も受け付ける(2本指は地図の操作に渡す)。
     DragHandler {
       id: penHandler
       target: null
       dragThreshold: 0
-      acceptedDevices: PointerDevice.Stylus
-      grabPermissions: PointerHandler.CanTakeOverFromAnything
+      acceptedDevices: plugin.fingerAllowed ? PointerDevice.AllDevices : PointerDevice.Stylus
+      // 2本指の地図操作(ピンチなど)に横取りされるのを許す
+      grabPermissions: PointerHandler.CanTakeOverFromAnything | PointerHandler.ApprovesTakeOverByAnything
       onActiveChanged: {
-        if (plugin.mode === "point") {
-          if (active) {
-            var p = centroid.pressPosition;
-            if (p && !(p.x === 0 && p.y === 0)) { overlay.waitingFirst = false; plugin.stampAt(p); }
-            else overlay.waitingFirst = true;
-          } else {
-            overlay.waitingFirst = false;
+        if (active) {
+          var p = centroid.pressPosition;
+          overlay.movedMax = 0;
+          overlay.pointPos = overlay.validPos(p) ? Qt.point(p.x, p.y) : null;
+          if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
+          else if (plugin.mode === "select") plugin.lassoStart(p);
+        } else {
+          var multi = overlay.gestureMulti, finger = overlay.gestureFinger;
+          if (multi) {
+            // 2本指の操作だったので何もしない
+            plugin.pendingVertices = [];
+            previewCanvas.requestPaint();
+            plugin.log("2本指の操作だったため保存しない");
+          } else if (plugin.mode === "point") {
+            // 指のときは、ほぼ動かさずに離したときだけ置く(地図を動かす操作と区別する)
+            if (overlay.pointPos && (!finger || overlay.movedMax < 12)) plugin.stampAt(overlay.pointPos);
+            else if (finger) plugin.log("指が動いたためポイントを置かない(" + Math.round(overlay.movedMax) + "px)");
+          } else if (plugin.mode === "line" || plugin.mode === "polygon") {
+            plugin.strokeEnd();
+          } else if (plugin.mode === "select") {
+            plugin.lassoEnd();
           }
-        } else if (plugin.mode === "line" || plugin.mode === "polygon") {
-          if (active) plugin.strokeStart(centroid.pressPosition);
-          else plugin.strokeEnd();
-        } else if (plugin.mode === "select") {
-          if (active) plugin.lassoStart(centroid.pressPosition);
-          else plugin.lassoEnd();
+          overlay.gestureMulti = false;
+          overlay.gestureFinger = overlay.touchCount > 0;
+          overlay.pointPos = null;
         }
+      }
+      onCanceled: {
+        plugin.log("操作が取り消された(地図の操作に移った)");
+        overlay.gestureMulti = true;
       }
       onCentroidChanged: {
         if (!active) return;
-        if (plugin.mode === "point") {
-          if (overlay.waitingFirst) {
-            var p = centroid.position;
-            if (p && !(p.x === 0 && p.y === 0)) { overlay.waitingFirst = false; plugin.stampAt(p); }
-          }
-        } else if (plugin.mode === "line" || plugin.mode === "polygon") {
-          plugin.strokeMove(centroid.position);
-        } else if (plugin.mode === "select") {
-          plugin.lassoMove(centroid.position);
+        var p = centroid.position;
+        if (overlay.validPos(p)) {
+          if (!overlay.pointPos) overlay.pointPos = Qt.point(p.x, p.y);
+          var pp = centroid.pressPosition;
+          if (overlay.validPos(pp)) overlay.movedMax = Math.max(overlay.movedMax, Math.sqrt((p.x - pp.x) * (p.x - pp.x) + (p.y - pp.y) * (p.y - pp.y)));
         }
+        if (overlay.gestureMulti) return;
+        if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeMove(p);
+        else if (plugin.mode === "select") plugin.lassoMove(p);
       }
     }
   }
@@ -1010,9 +1098,22 @@ Item {
     }
   }
 
+  // ---- 折りたたみボタン: タップでツールのボタンを開閉、長押しで共通の設定 ----
+  // 閉じている間も、オンのツールが分かるようにそのツールの絵にして色を付ける
+  QfToolButton {
+    id: menuButton
+    iconSource: Qt.resolvedUrl(plugin.mode === "" ? "icon.svg" : "icon-" + plugin.mode + ".svg")
+    iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
+    bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
+    round: true
+    onClicked: plugin.setExpanded(!plugin.expanded)
+    onPressAndHold: commonDialog.open()
+  }
+
   // ---- ツールバーボタン: タップでモード切り替え、長押しで設定 ----
   QfToolButton {
     id: pointButton
+    visible: plugin.expanded
     iconSource: Qt.resolvedUrl("icon-point.svg")
     iconColor: plugin.mode === "point" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "point" ? "#ffffff" : Theme.darkGray
@@ -1023,6 +1124,7 @@ Item {
 
   QfToolButton {
     id: lineButton
+    visible: plugin.expanded
     iconSource: Qt.resolvedUrl("icon-line.svg")
     iconColor: plugin.mode === "line" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "line" ? "#ffffff" : Theme.darkGray
@@ -1033,6 +1135,7 @@ Item {
 
   QfToolButton {
     id: polygonButton
+    visible: plugin.expanded
     iconSource: Qt.resolvedUrl("icon-polygon.svg")
     iconColor: plugin.mode === "polygon" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "polygon" ? "#ffffff" : Theme.darkGray
@@ -1043,6 +1146,7 @@ Item {
 
   QfToolButton {
     id: selectButton
+    visible: plugin.expanded
     iconSource: Qt.resolvedUrl("icon-select.svg")
     iconColor: plugin.mode === "select" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "select" ? "#ffffff" : Theme.darkGray
@@ -1066,7 +1170,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.10)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.11)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1186,6 +1290,56 @@ Item {
     }
   }
 
+  // ---- 共通の設定ダイアログ(折りたたみボタンの長押し) ----
+  Dialog {
+    id: commonDialog
+    parent: plugin.mainWindow.contentItem
+    modal: true
+    anchors.centerIn: parent
+    width: Math.min(parent ? parent.width - 40 : 400, 460)
+    title: "Pen Sketch 共通の設定 (v0.11)"
+    standardButtons: Dialog.Ok | Dialog.Cancel
+
+    onAboutToShow: {
+      inputCombo.currentIndex = plugin.inputMode === "pen" ? 1 : (plugin.inputMode === "finger" ? 2 : 0);
+    }
+    onAccepted: {
+      var v = inputCombo.currentIndex === 1 ? "pen" : (inputCombo.currentIndex === 2 ? "finger" : "auto");
+      plugin.inputMode = v;
+      plugin.storeSetGlobal("inputMode", v);
+      plugin.log("共通の設定変更: 入力方法=" + plugin.inputModeLabel(v) + " → 指で描く=" + (plugin.fingerAllowed ? "可" : "不可"));
+    }
+
+    ColumnLayout {
+      anchors.fill: parent
+      spacing: 8
+
+      Label { text: "入力方法" }
+      ComboBox {
+        id: inputCombo
+        Layout.fillWidth: true
+        model: ["自動(ペンを使うまでは指でも描ける)", "ペンのみ(指で地図を動かす)", "指でも描く(2本指で地図を動かす)"]
+      }
+      Label {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        text: "この端末のペン検出: " + (plugin.penSeen ? "済(自動ではペンのみ)" : "未(自動では指でも描ける)")
+      }
+      Button {
+        text: "ペン検出をリセット"
+        Layout.fillWidth: true
+        enabled: plugin.penSeen
+        onClicked: { plugin.penSeen = false; plugin.storeSetGlobal("penSeen", "false"); plugin.log("ペン検出をリセット"); }
+      }
+      Button {
+        text: "デバッグログ"
+        Layout.fillWidth: true
+        onClicked: { commonDialog.close(); debugDialog.open(); }
+      }
+    }
+  }
+
   // ---- デバッグログ表示 ----
   Dialog {
     id: debugDialog
@@ -1231,11 +1385,13 @@ Item {
   }
 
   Component.onCompleted: {
+    iface.addItemToPluginsToolbar(menuButton);
     iface.addItemToPluginsToolbar(pointButton);
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.10");
+    log("プラグイン読み込み完了 v0.11");
     initStore();
+    loadGlobal();
   }
 }
