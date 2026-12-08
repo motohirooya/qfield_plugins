@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.14 (デバッグ版)
+// Version: 0.15 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -35,6 +35,9 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v0.15 - 指でポイントを置けない不具合を修正(実機ログより): ドラッグ用の仕組みは指が動かないと
+//                     反応せず、タップでは何も起きていなかった。指のポイントはタップ用の仕組み(TapHandler)で置く
+//                   - 入力方法の自動判定をやめ、「ペンのみ」「指でも描く」をユーザーが選ぶ
 //   2026-12-08 v0.14 - 指でポイントを置けない不具合を修正(実機ログより): 指のタップで移動量が数百pxと
 //                     計算されていた。押した位置(pressPosition)が指では当てにならないとみて、
 //                     動き始めた最初の位置を基準に移動量を測る。しきい値は 12px → 20px
@@ -48,7 +51,7 @@
 //                     印は描き始めの時点の指の本数で決め直す
 //                   - 折りたたみボタンを専用の絵(ペン+開閉の矢印)にして、他のボタンと区別する
 //   2026-12-08 v0.11 - ツールボタンを折りたたみ式にする(タップで開閉、長押しで共通の設定)
-//                   - 共通の設定に「入力方法」(自動 / ペンのみ / 指でも描く)を追加。
+//                   - 共通の設定に「入力方法」(自動 / ペンのみ / 指でも描く)を追加(v0.15 で自動は廃止)。
 //                     自動: ペンを一度でも使った端末ではペンのみ、使っていなければ指でも描ける
 //                     指で描くとき: 指1本で描き、2本指で地図を動かす(2本目の指が触れたら描きかけを捨てる)
 //                   - ポイントは指を離したときに置く(指で描くときに地図操作と区別するため)
@@ -112,15 +115,14 @@ Item {
 
   // ---- 共通の設定(端末ごとに記憶する) ----
   property bool expanded: true            // ツールのボタンを開いているか
-  property string inputMode: "auto"       // "auto" / "pen"(ペンのみ) / "finger"(指でも描く)
-  property bool penSeen: false            // この端末でペンが使われたことがあるか
+  property string inputMode: "pen"        // "pen"(ペンのみ) / "finger"(指でも描く)
   property bool inputModeSet: false       // 入力方法を一度でも設定したか(未設定なら初回の設定画面を出す)
   property string pendingStart: ""        // 初回の設定画面の後にオンにするツール
   // 指でも描けるか
-  property bool fingerAllowed: inputMode === "finger" || (inputMode === "auto" && !penSeen)
+  property bool fingerAllowed: inputMode === "finger"
 
   function inputModeLabel(m) {
-    return m === "pen" ? "ペンのみ" : (m === "finger" ? "指でも描く" : "自動");
+    return m === "finger" ? "指でも描く" : "ペンのみ";
   }
 
   // 種別ボタンの表示用(今のモードの設定を写したもの)
@@ -432,22 +434,15 @@ Item {
   function loadGlobal() {
     expanded = storeGetGlobal("expanded", "true") !== "false";
     var im = storeGetGlobal("inputMode", "");
-    inputModeSet = im !== "";
-    inputMode = im !== "" ? im : "auto";
-    penSeen = storeGetGlobal("penSeen", "false") === "true";
-    log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + " ペン検出=" + (penSeen ? "済" : "未") +
+    // 以前の「自動」は未設定とみなして、初回の設定画面で選び直してもらう
+    inputModeSet = im === "pen" || im === "finger";
+    inputMode = im === "finger" ? "finger" : "pen";
+    log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + "" +
         " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
   }
   function setExpanded(v) {
     expanded = v;
     storeSetGlobal("expanded", v ? "true" : "false");
-  }
-  function markPenSeen() {
-    if (penSeen) return;
-    penSeen = true;
-    storeSetGlobal("penSeen", "true");
-    log("ペンを検出 → 以降は指で地図を動かす(入力方法=" + inputModeLabel(inputMode) + ")");
-    if (inputMode === "auto") toast("ペンを検出しました。以降は指で地図を動かせます");
   }
 
   function saveCfg(m) {
@@ -946,6 +941,8 @@ Item {
     // 指の本数を数える(passive に見るだけで、地図の操作は奪わない)
     property int touchCount: (touchProbe1.active ? 1 : 0) + (touchProbe2.active ? 1 : 0)
     onTouchCountChanged: {
+      // 指が全部離れたら、2本指の印を消す(タップ用の判定のため)
+      if (touchCount === 0 && !penHandler.active) Qt.callLater(function() { if (overlay.touchCount === 0) overlay.gestureMulti = false; });
       if (touchCount >= 1) gestureFinger = true;
       if (touchCount >= 2 && !gestureMulti) {
         gestureMulti = true;
@@ -958,14 +955,27 @@ Item {
     }
     PointHandler { id: touchProbe1; acceptedDevices: PointerDevice.TouchScreen }
     PointHandler { id: touchProbe2; acceptedDevices: PointerDevice.TouchScreen }
-    // ペンが使われたかを調べる
-    PointHandler {
-      id: penProbe
-      acceptedDevices: PointerDevice.Stylus
-      onActiveChanged: if (active) plugin.markPenSeen()
-    }
 
     function validPos(p) { return p && !isNaN(p.x) && !(p.x === 0 && p.y === 0); }
+
+    // 指でポイントを置く。ドラッグ用の仕組みは指が動かないと反応しないため、タップ用の仕組みで受ける。
+    // 押した時点で受け取る(地図のタップ=地物の識別に渡さない)。2本指の地図操作には横取りを許す。
+    TapHandler {
+      id: fingerTap
+      enabled: plugin.mode === "point" && plugin.fingerAllowed
+      acceptedDevices: PointerDevice.TouchScreen
+      gesturePolicy: TapHandler.ReleaseWithinBounds
+      onTapped: function(eventPoint) {
+        var p = eventPoint.position, pp = eventPoint.pressPosition;
+        var moved = Math.sqrt((p.x - pp.x) * (p.x - pp.x) + (p.y - pp.y) * (p.y - pp.y));
+        plugin.log("指のタップ: 位置=(" + Math.round(p.x) + "," + Math.round(p.y) + ") 移動=" + Math.round(moved) + "px 指の本数=" + overlay.touchCount);
+        if (overlay.gestureMulti) { plugin.log("2本指の操作だったため置かない"); overlay.gestureMulti = false; return; }
+        if (moved >= 20) { plugin.log("指が動いたためポイントを置かない"); return; }
+        if (overlay.validPos(pp)) plugin.stampAt(pp);
+        else if (overlay.validPos(p)) plugin.stampAt(p);
+      }
+      onCanceled: plugin.log("指のタップが取り消された(地図の操作に移った)")
+    }
 
     // 書いている線のプレビュー。地図座標で持っているので、地図を動かしても追従する。
     Canvas {
@@ -1002,7 +1012,8 @@ Item {
       id: penHandler
       target: null
       dragThreshold: 0
-      acceptedDevices: plugin.fingerAllowed ? PointerDevice.AllDevices : PointerDevice.Stylus
+      // ポイントの指はタップ用の仕組み(fingerTap)で受けるので、ここはペンだけ
+      acceptedDevices: (plugin.fingerAllowed && plugin.mode !== "point") ? PointerDevice.AllDevices : PointerDevice.Stylus
       // 横取りは、指が2本触れているとき(2本指の地図操作)だけ許す。
       // 常に許すと、ペンで描いている途中に QField 側に横取りされて線が切れる(v0.12 の実機ログ)
       grabPermissions: overlay.touchCount >= 2
@@ -1208,7 +1219,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.14)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.15)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1335,16 +1346,16 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.14)"
+    title: (firstRun ? "Pen Sketch へようこそ" : "Pen Sketch 共通の設定") + " (v0.15)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
 
     onAboutToShow: {
-      inputCombo.currentIndex = plugin.inputMode === "pen" ? 1 : (plugin.inputMode === "finger" ? 2 : 0);
+      inputCombo.currentIndex = plugin.inputMode === "finger" ? 1 : 0;
     }
     onAccepted: {
-      var v = inputCombo.currentIndex === 1 ? "pen" : (inputCombo.currentIndex === 2 ? "finger" : "auto");
+      var v = inputCombo.currentIndex === 1 ? "finger" : "pen";
       plugin.inputMode = v;
       plugin.inputModeSet = true;
       plugin.storeSetGlobal("inputMode", v);
@@ -1373,25 +1384,17 @@ Item {
       ComboBox {
         id: inputCombo
         Layout.fillWidth: true
-        model: ["自動(ペンを使うまでは指でも描ける)", "ペンのみ(指で地図を動かす)", "指でも描く(2本指で地図を動かす)"]
-      }
-      Label {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        font.pixelSize: 12
-        text: "この端末のペン検出: " + (plugin.penSeen ? "済(自動ではペンのみ)" : "未(自動では指でも描ける)")
+        model: ["ペンのみ(指で地図を動かす)", "指でも描く(2本指で地図を動かす)"]
       }
       Button {
-        text: "ペン検出と入力方法をリセット(初回の設定画面に戻す)"
+        text: "入力方法をリセット(初回の設定画面に戻す)"
         Layout.fillWidth: true
         visible: !commonDialog.firstRun
         onClicked: {
-          plugin.penSeen = false;
-          plugin.storeSetGlobal("penSeen", "false");
           plugin.inputModeSet = false;
-          plugin.inputMode = "auto";
+          plugin.inputMode = "pen";
           plugin.storeSetGlobal("inputMode", "");
-          plugin.log("ペン検出と入力方法をリセット");
+          plugin.log("入力方法をリセット");
           commonDialog.reject();
         }
       }
@@ -1453,7 +1456,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.14");
+    log("プラグイン読み込み完了 v0.15");
     initStore();
     loadGlobal();
   }

@@ -3,5 +3,5 @@ name=Pen Sketch
 description=ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別も選べ、ペンで囲んで地物を選択できます(Pen Auto Split と Point Stamp の統合版)
 author=motohirooya
 icon=icon.svg
-version=0.14
+version=0.15
 homepage=https://github.com/motohirooya/qfield_plugins
