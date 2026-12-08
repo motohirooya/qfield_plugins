@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.6 (デバッグ版)
+// Version: 0.7 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,13 +34,16 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.7 レイヤの表示を切り替える処理を削除(親グループの他のレイヤまで表示になり、意図しない動作のため)。
+//                   非表示のレイヤは選択肢に「(非表示)」付きで出すだけにし、オンにしたときに注意を出す。
+//                   レイヤ一覧は ProjectUtils.mapLayers(実機で全レイヤを取れた)、だめなら表示中のレイヤ
 //   2026-12-08 v0.6 非表示レイヤを選択肢に出す方法を変更(実機ログより):
 //                   凡例のモデルは折りたたまれたグループの中のレイヤを含まないため、
 //                   ProjectUtils.mapLayers / layerTreeRoot からプロジェクトの全レイヤを取る方法を試す。
 //                   表示にするときは、親グループも含めて表示にする
 //   2026-12-08 v0.5 - 出力先が未選択で設定を開いたとき、OK でそのツールをオンにする
 //                   - 各ツールの出力先レイヤ・種別フィールド・選んだ種別をプロジェクトごとに記憶する
-//                   - 非表示のレイヤも選択肢に出す(QField の凡例のモデルから読む)。選んだら表示をオンにする
+//                   - 非表示のレイヤも選択肢に出す(QField の凡例のモデルから読む)。選んだら表示をオンにする(v0.7 で取り下げ)
 //   2026-12-08 v0.4 範囲選択の不具合を修正(実機ログより):
 //                   - 前回の選択が残り、toggleSelectedItem で逆に選択が外れることがあった → 先に clearSelection
 //                   - 自己交差した範囲だと intersects が 0件になることがあった → make_valid() で範囲を補正
@@ -259,17 +262,6 @@ Item {
   // qgisProject.mapLayers() は QField では関数として使えず、mapSettings.layers は表示中のレイヤだけなので、
   // QField の凡例のモデル(dashBoard.layerTree)から集める。読めなければ表示中のレイヤだけを使う。
   // 戻り値: [{ name, layer, row }]
-  property bool treeDumped: false
-
-  function layerTreeModel() {
-    try {
-      var db = iface.findItemByObjectName("dashBoard");
-      if (db && db.layerTree) return db.layerTree;
-      log("dashBoard.layerTree が取れない (dashBoard=" + (db ? "あり" : "なし") + ")");
-    } catch (e) { log("layerTree 取得 例外: " + e); }
-    return null;
-  }
-
   property bool sourceLogged: false
   property string layerSource: ""   // どの方法でレイヤ一覧を取れたか(ログ用)
 
@@ -279,7 +271,9 @@ Item {
     return null;
   }
 
-  // 方法1: ProjectUtils.mapLayers(qgisProject)(プロジェクトの全レイヤ)
+  // 方法1: ProjectUtils.mapLayers(qgisProject)(プロジェクトの全レイヤ。非表示も含む。実機で確認済み)
+  // (qgisProject.mapLayers() と qgisProject.layerTreeRoot() は QField では関数として使えなかった。
+  //  凡例のモデルは折りたたまれたグループの中のレイヤを含まない)
   function layersFromProjectUtils() {
     var out = [];
     var m = ProjectUtils.mapLayers(qgisProject);
@@ -287,33 +281,11 @@ Item {
     return out;
   }
 
-  // 方法2: qgisProject.layerTreeRoot() をたどる
-  function layersFromTreeRoot() {
+  // 方法2: 地図に表示中のレイヤだけ
+  function layersFromMapSettings() {
     var out = [];
-    var root = qgisProject.layerTreeRoot();
-    var ls = root.findLayers();
-    for (var i = 0; i < ls.length; i++) {
-      var l = null;
-      try { l = asVector(ls[i].layer()); } catch (e) { try { l = asVector(ls[i].layer); } catch (e2) {} }
-      if (l) out.push(l);
-    }
-    return out;
-  }
-
-  // 方法3: QField の凡例のモデル(折りたたまれたグループの中は含まれない)
-  function layersFromLegend() {
-    var out = [];
-    var tm = layerTreeModel();
-    if (!tm) return out;
-    var n = tm.rowCount();
-    for (var r = 0; r < n; r++) {
-      var idx = tm.index(r, 0);
-      for (var role = 257; role <= 258; role++) {
-        var l = null;
-        try { l = asVector(tm.data(idx, role)); } catch (e) {}
-        if (l) { out.push(l); break; }
-      }
-    }
+    var ls = mapCanvas.mapSettings.layers;
+    for (var i = 0; i < ls.length; i++) { var l = asVector(ls[i]); if (l) out.push(l); }
     return out;
   }
 
@@ -322,8 +294,7 @@ Item {
     if (!sourceLogged) dumpMembers(qgisProject, /layer|map|tree/i, "qgisProject のメンバー");
     var tries = [
       ["ProjectUtils.mapLayers", layersFromProjectUtils],
-      ["layerTreeRoot", layersFromTreeRoot],
-      ["凡例のモデル", layersFromLegend]
+      ["表示中のレイヤ", layersFromMapSettings]
     ];
     var ls = [];
     for (var t = 0; t < tries.length; t++) {
@@ -372,76 +343,6 @@ Item {
       out.push(names[i] + (l && !isLayerVisible(l) ? "(非表示)" : ""));
     }
     return out;
-  }
-
-  // 非表示のレイヤを、親グループも含めて表示にする。
-  // 方法1: layerTreeRoot().findLayer(layer).setItemVisibilityCheckedParentRecursive(true)
-  // 方法2: 凡例のモデルで、レイヤの行と親グループの行の Visible を true にする
-  //        (折りたたまれたグループの中は行が無いので、先にすべて展開する)
-  function ensureVisible(name) {
-    if (!name) return;
-    var l = layerByName(name);
-    if (!l) return;
-    if (isLayerVisible(l)) return;
-    log("レイヤ " + name + " は非表示 → 表示にする");
-    var done = false;
-    try {
-      var node = qgisProject.layerTreeRoot().findLayer(l);
-      try { node.setItemVisibilityCheckedParentRecursive(true); log("setItemVisibilityCheckedParentRecursive 成功"); }
-      catch (e0) { node.setItemVisibilityChecked(true); log("setItemVisibilityChecked 成功(親グループは未処理)"); }
-      done = true;
-    } catch (e1) { log("layerTreeRoot 経由で表示にできない: " + e1); }
-
-    if (!done) {
-      var tm = layerTreeModel();
-      var visRole = 263, lvlRole = 271;
-      try { if (FlatLayerTreeModel.Visible !== undefined) visRole = FlatLayerTreeModel.Visible; } catch (e2) {}
-      try { if (FlatLayerTreeModel.TreeLevel !== undefined) lvlRole = FlatLayerTreeModel.TreeLevel; } catch (e3) {}
-      log("凡例のモデルで表示にする: Visible role=" + visRole + " TreeLevel role=" + lvlRole);
-      if (tm) {
-        var row = findLegendRow(tm, l);
-        if (row < 0) {
-          try { tm.setAllCollapsed(false); log("凡例をすべて展開した"); } catch (e4) { log("setAllCollapsed 失敗: " + e4); }
-          row = findLegendRow(tm, l);
-        }
-        log("凡例のレイヤの行=" + row);
-        if (row >= 0) {
-          var level = Number(tm.data(tm.index(row, 0), lvlRole));
-          var targets = [row];
-          for (var r = row - 1; r >= 0 && level > 0; r--) {
-            var lv = Number(tm.data(tm.index(r, 0), lvlRole));
-            if (lv < level) { targets.push(r); level = lv; }   // 親グループ
-          }
-          for (var k = 0; k < targets.length; k++) {
-            try {
-              var ok = tm.setData(tm.index(targets[k], 0), true, visRole);
-              log("行 " + targets[k] + "(" + tm.data(tm.index(targets[k], 0), 262) + ")の Visible=true → " + ok);
-            } catch (e5) { log("setData 失敗: " + e5); }
-          }
-        }
-      }
-    }
-    Qt.callLater(function() {
-      var ok = isLayerVisible(l);
-      log("表示にした後の状態: " + (ok ? "表示" : "非表示のまま"));
-      if (!ok) toast("レイヤ「" + name + "」を表示にできませんでした。凡例で表示にしてください");
-    });
-  }
-
-  // 凡例のモデルで、そのレイヤの行番号を探す(無ければ -1)
-  function findLegendRow(tm, layer) {
-    var n = 0;
-    try { n = tm.rowCount(); } catch (e) { return -1; }
-    for (var r = 0; r < n; r++) {
-      var idx = tm.index(r, 0);
-      for (var role = 257; role <= 258; role++) {
-        try {
-          var v = tm.data(idx, role);
-          if (v && (v === layer || (v.id !== undefined && v.id === layer.id))) return r;
-        } catch (e) {}
-      }
-    }
-    return -1;
   }
 
   // ---- 設定の記憶(プロジェクトごと) ----
@@ -652,6 +553,7 @@ Item {
       }
       mode = "select";
       syncPalette();
+      if (!isLayerVisible(sl)) toast("注意: 対象レイヤ「" + sl.name + "」は非表示です");
       log("範囲選択 オン 対象=" + sl.name + " (" + (cfg.select.target === "output" ? "出力先: " + modeLabel(lastDrawMode) : "選んだレイヤ") + ")");
       toast("範囲選択 オン → " + sl.name);
       return;
@@ -672,7 +574,8 @@ Item {
     log(modeLabel(m) + " オン 出力先=" + c.layer + " wkbType=" + safeWkb(layer) +
         " 種別=" + (c.field === "" ? "(種別なし)" : c.field + " " + c.items.length + "件"));
     toast(modeLabel(m) + " オン → " + c.layer +
-          (c.field === "" ? "" : " / " + c.field + " " + c.items.length + "件"));
+          (c.field === "" ? "" : " / " + c.field + " " + c.items.length + "件") +
+          (isLayerVisible(layer) ? "" : "(非表示のレイヤです)"));
   }
 
   function safeWkb(layer) {
@@ -1152,7 +1055,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.6)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.7)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1203,7 +1106,6 @@ Item {
         sc.layer = selLayerCombo.currentIndex > 0 ? allLayerNames[selLayerCombo.currentIndex - 1] : "";
         plugin.log("設定変更(範囲選択): 対象=" + (sc.target === "output" ? "出力先(" + plugin.modeLabel(plugin.lastDrawMode) + ")" : (sc.layer || "未選択")));
         plugin.saveCfg("select");
-        if (sc.target === "layer") plugin.ensureVisible(sc.layer);
         if (autoStart && plugin.selectLayer()) Qt.callLater(function() { plugin.toggleMode("select"); });
         autoStart = false;
         return;
@@ -1215,7 +1117,6 @@ Item {
                  " 種別=" + (c.field || "(種別なし)"));
       plugin.reloadTypes(editMode);
       plugin.saveCfg(editMode);
-      plugin.ensureVisible(c.layer);
       // 出力先を外したモードが動いていたら止める
       if (c.layer === "" && plugin.mode === editMode) { plugin.mode = ""; plugin.syncPalette(); }
       // 出力先が未選択でツールを押して開いた場合は、OK でそのツールをオンにする
@@ -1318,7 +1219,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.6");
+    log("プラグイン読み込み完了 v0.7");
     initStore();
   }
 }
