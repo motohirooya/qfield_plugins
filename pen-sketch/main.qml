@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 0.8 (デバッグ版)
+// Version: 0.9 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン。この版は実機未確認)
 //
 // 概要:
@@ -34,6 +34,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-08 v0.9 - レイヤの選択肢で、表示中のレイヤを上(名前順)、非表示のレイヤを下に並べる
+//                   - 設定でレイヤを選んだとき、値マップのある TYPE フィールドがあれば種別に自動でセットする
 //   2026-12-08 v0.8 設定で出力先(範囲選択は対象)を選んで OK を押したら、いつでもそのツールをオンにする
 //   2026-12-08 v0.7 レイヤの表示を切り替える処理を削除(親グループの他のレイヤまで表示になり、意図しない動作のため)。
 //                   非表示のレイヤは選択肢に「(非表示)」付きで出すだけにし、オンにしたときに注意を出す。
@@ -290,7 +292,7 @@ Item {
     return out;
   }
 
-  // 戻り値: [{ name, layer }](名前順、重複なし)
+  // 戻り値: [{ name, layer }](表示中のレイヤを先に名前順、続いて非表示のレイヤを名前順。重複なし)
   function allVectorLayers() {
     if (!sourceLogged) dumpMembers(qgisProject, /layer|map|tree/i, "qgisProject のメンバー");
     var tries = [
@@ -313,7 +315,11 @@ Item {
       var nm = String(ls[i].name);
       if (!seen[nm]) { seen[nm] = true; out.push({ name: nm, layer: ls[i] }); }
     }
-    out.sort(function(a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
+    for (var k = 0; k < out.length; k++) out[k].visible = isLayerVisible(out[k].layer);
+    out.sort(function(a, b) {
+      if (a.visible !== b.visible) return a.visible ? -1 : 1;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
     return out;
   }
 
@@ -1056,7 +1062,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: plugin.modeLabel(editMode) + "の設定 (v0.8)"
+    title: plugin.modeLabel(editMode) + "の設定 (v0.9)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property string editMode: "point"
@@ -1075,6 +1081,9 @@ Item {
       fieldList = list;
       fieldCombo.model = ["(種別なし)"].concat(list);
       var i = list.indexOf(preferField);
+      if (i < 0 && preferField) {
+        for (var j = 0; j < list.length; j++) if (list[j].toUpperCase() === String(preferField).toUpperCase()) { i = j; break; }
+      }
       fieldCombo.currentIndex = i >= 0 ? i + 1 : 0;
     }
 
@@ -1151,7 +1160,8 @@ Item {
         id: layerCombo
         visible: settingsDialog.editMode !== "select"
         Layout.fillWidth: true
-        onActivated: settingsDialog.refreshFields(currentIndex, plugin.cfg[settingsDialog.editMode].field)
+        // レイヤを選び直したら、値マップのある TYPE フィールドがあれば自動でセットする
+        onActivated: settingsDialog.refreshFields(currentIndex, "TYPE")
       }
       Label {
         visible: settingsDialog.editMode !== "select" && settingsDialog.layerNames.length === 0
@@ -1221,7 +1231,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v0.8");
+    log("プラグイン読み込み完了 v0.9");
     initStore();
   }
 }
