@@ -1,89 +1,81 @@
-# Pen Sketch(QField プラグイン)
+# Pen Sketch (QField plugin)
 
-ペンで描いた点・線・面を、属性フォームを開かずにそのまま地物として保存する QField 用アプリプラグインです。
-Pen Auto Split(ペンで線)と Point Stamp(ペンで点)を1つにまとめたものです。
+A QField app plugin for drawing points, lines and polygons with a pen (or a finger) and saving them as features without opening the attribute form.
+It merges the earlier Pen Auto Split (lines with a pen) and Point Stamp (points with a pen) plugins.
 
 Author: motohirooya / License: MIT
 
-## English
+日本語: [README_ja.md](README_ja.md)
 
-Pen Sketch is a QField plugin for drawing points, lines and polygons with a pen (or a finger) and saving them as features without opening the attribute form.
+## Install
 
-- Tap the menu button to show/hide the tools (Point, Line, Polygon, Select). Long-press it for common settings ("Use a pen": off by default = draw with a finger too; on = only the pen draws and fingers move the map).
-- Tap a tool to turn it on; long-press it to choose the output layer and the type field (a field with a Value Map). Settings are remembered per project.
-- Point: placed where the pen touches (or where you tap with a finger). Line / Polygon: saved when you lift the pen. A self-intersecting polygon is not saved.
-- Select: draw a lasso to select the features it touches in QField's feature list.
-- The UI is shown in Japanese when QField's language is Japanese, otherwise in English.
-
-Install: QField Settings → Plugins → "Install plugin from URL" with `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
-
-
-QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
+In QField, go to Settings → Plugins → "Install plugin from URL", enter this URL and enable the plugin.
 
 `https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
 
-## 使い方
+## Usage
 
-- ツールバーに **折りたたみボタン** と、**ポイント**(ピン)、**ライン**(ペン)、**ポリゴン**、**範囲選択**(投げ縄)のボタンが出ます
-- 初めて使うときは折りたたみボタンだけが出ます。押すと「ペンを使用する」を決める画面が出て、OK でツールのボタンが出ます(v1.7 以降に更新したときも一度出ます)
-- 折りたたみボタン **タップ**: ツールのボタンを開閉します(下側の三角: ▲開いている / ▼閉じている)。閉じている間は、オンのツールの絵で表示されます
-- 折りたたみボタン **長押し**: 共通の設定(ペンを使用する、種別ボタンにシンボルの絵を出すか、デバッグログ)
-  - シンボルの絵は、QField の凡例で出力先レイヤを開いているときに読めます。全部の種別に絵があれば、種別ボタンは絵だけの細い表示になります
-  - 「ペンを使用する」オン: ペンだけで描き、指で地図を動かします(タブレット+ペン向け)
-  - 「ペンを使用する」オフ(初期値): 指でも描けます。スマートフォンなど、ペンが無いとき向け
-- スマートフォンなど画面が小さいときは、ツールをオンにすると自動で折りたたみます(ズームボタンと重ならないように)
-  - 指で描くときは、指1本で描き、2本指で地図を動かします。ポイントは指でタップして置きます
-- ボタン **タップ**: その形のモードのオン/オフ。別の形のボタンを押すと切り替わります
-- ボタン **長押し**: その形の設定(出力先レイヤ、種別フィールド)。OK を押すとそのツールがオンになります
-- ポイント: ペンが触れた最初の1点に点を置きます(少し動いても1点だけ)
-- ライン: ペンを離した瞬間に線を確定します。次に書いた線は新しい地物になります
-- ポリゴン: ペンを離した瞬間に、始点と終点を結んで確定します。自己交差している形は保存せず、エラーを通知します
-- 範囲選択: ペンで囲んだ範囲と少しでも重なる地物を選択します。編集や削除は QField の機能で行います
-  - ペンで軽く触れると選択を解除して一覧を閉じます
-  - 対象レイヤは設定で「出力先レイヤ(最後に使ったポイント/ライン/ポリゴン)」か「レイヤを選ぶ」から選びます
-- 種別フィールドを選ぶと、地図の左に種別ボタンが出ます。選んだ値が地物に書き込まれます
-- ペンで描くときは、指で従来どおり地図を移動・拡大できます
+- The toolbar shows a **menu button** and the **Point** (pin), **Line** (curve), **Polygon** and **Select** (lasso) buttons
+- The first time, only the menu button is shown. Press it to open a screen where you decide on "Use a pen"; press OK to show the tool buttons (this screen also appears once after updating to v1.7 or later)
+- Menu button **tap**: show/hide the tool buttons (triangle at the bottom: ▲ open / ▼ closed). While closed, it shows the icon of the active tool
+- Menu button **long-press**: common settings ("Use a pen", show symbols on type buttons, debug log)
+  - Symbols can be read when the output layer is expanded in QField's legend. If every type has a symbol, the type buttons show symbols only and become narrower
+  - "Use a pen" on: only the pen draws; fingers move the map (for tablets with a pen)
+  - "Use a pen" off (default): you can draw with a finger too (for phones and devices without a pen)
+- On small screens such as phones, the tool buttons close automatically when you turn a tool on (so they don't overlap the zoom buttons)
+  - When drawing with a finger, draw with one finger and move the map with two fingers. Tap with a finger to place a point
+- Tool button **tap**: turn that mode on/off. Pressing another tool switches to it
+- Tool button **long-press**: settings for that tool (output layer, type field). Pressing OK turns the tool on
+- Point: placed at the first spot the pen touches (only one point even if the pen moves a little)
+- Line: saved the moment you lift the pen. The next line you draw becomes a new feature
+- Polygon: saved the moment you lift the pen, closing the shape from end to start. A self-intersecting shape is not saved and an error is shown
+- Select: selects the features that touch the area you draw around. Edit or delete them with QField's own tools
+  - A light touch with the pen clears the selection and closes the list
+  - In the settings, choose the target layer: "Output layer (last used Point/Line/Polygon)" or "Choose a layer"
+- When a type field is chosen, type buttons appear on the left of the map. The chosen value is written to the feature
+- While drawing with a pen, you can move and zoom the map with your fingers as usual
 
-## 前提
+## Requirements
 
-- 出力先レイヤは形ごとに必ず選びます(ポイント: Point / MultiPoint、ライン: LineString / MultiLineString、ポリゴン: Polygon / MultiPolygon)
-- 種別フィールドは、QGIS で「値マップ」を設定したフィールドから選びます。レイヤを選んだとき、値マップのある TYPE フィールドがあれば自動でセットされます。「(種別なし)」なら属性を書き込まずに地物だけを作ります
-- 他の属性は入力しないため、必須項目などの制約は既定値で満たしておくこと
-- 各ツールの出力先レイヤ・種別フィールド・選んだ種別は、プロジェクトごとに記憶します
-- 非表示のレイヤも選択肢に出ます(表示中のレイヤの下に「(非表示)」付きで並びます)。レイヤの表示は切り替えません(描いた地物は、凡例でレイヤを表示にすると見えます)
+- An output layer must be chosen for each shape (Point: Point / MultiPoint, Line: LineString / MultiLineString, Polygon: Polygon / MultiPolygon)
+- The type field is chosen from fields with a "Value Map" set in QGIS. When you choose a layer, a TYPE field with a Value Map is set automatically if there is one. With "(No type)", only the geometry is saved and no attribute is written
+- Other attributes are not entered, so constraints such as required fields must be satisfied by default values
+- The output layer, type field and chosen type of each tool are remembered per project
+- Hidden layers also appear in the list (below the visible layers, marked "(hidden)"). The plugin does not change layer visibility (turn the layer on in the legend to see what you drew)
+- The UI is shown in Japanese when QField's language is Japanese, otherwise in English
 
-## 履歴
+## History
 
-- 2026-12-09 v1.8 初回の設定が済むまでは折りたたみボタンだけを出す
-- 2026-12-09 v1.7 入力方法を「ペンを使用する」チェックボックスに(初期値オフ)(#14)
-- 2026-12-09 v1.6 ラインのアイコンを曲線に変更(#13)
-- 2026-12-09 v1.5 リリース版。種別ボタンにシンボルの絵を出すオプション(#6)、共通の設定の説明が切れないように修正
-- 2026-12-09 v1.4 シンボルの絵を共通の設定でオン/オフ、全部に絵があるときは絵だけの細いボタンに(デバッグ版)
-- 2026-12-09 v1.3 種別ボタンにシンボルの絵を表示(凡例から読む)(デバッグ版)
-- 2026-12-09 v1.2 デバッグログのボタンを共通の設定だけに
-- 2026-12-09 v1.1 範囲選択: 解除後にもう一度選べない不具合を修正、ペンで軽く触れると選択を解除
-- 2026-12-09 v1.0 通常版(調査用の細かいログを削除。デバッグログの画面は共通の設定に残す)
-- 2026-12-09 v0.20 スマートフォンではツールをオンにしたら自動で折りたたむ(デバッグ版)
-- 2026-12-09 v0.19 プラグインマネージャーの説明が消えた不具合を修正(英日併記の1文に)(デバッグ版)
-- 2026-12-09 v0.18 言語の変更をすぐ反映、プラグインマネージャーの説明を英語+日本語に(デバッグ版)
-- 2026-12-09 v0.17 英語に対応(QField の言語設定が日本語以外なら英語で表示)(デバッグ版)
-- 2026-12-09 v0.16 折りたたみボタンの絵を大きく(デバッグ版)
-- 2026-12-09 v0.15 指でポイントを置けない不具合を修正、入力方法の自動判定を廃止(デバッグ版)
-- 2026-12-08 v0.14 指でポイントを置けない不具合を修正、折りたたみボタンの絵を大きく(デバッグ版)
-- 2026-12-08 v0.13 ペンの線が途中で切れる不具合を修正、初回の設定画面、折りたたみボタンの印を下側中央に(デバッグ版)
-- 2026-12-08 v0.12 ペンで描けなくなる不具合を修正、折りたたみボタンを専用の絵に(デバッグ版)
-- 2026-12-08 v0.11 折りたたみボタンと共通の設定(入力方法: 自動/ペンのみ/指でも描く)を追加(デバッグ版)
-- 2026-12-08 v0.10 種別ボタンをコンパクトに(横幅約2/3、はみ出る文字は後ろを切る)(デバッグ版)
-- 2026-12-08 v0.9 レイヤの選択肢を表示中のレイヤが上になるように並べ、TYPE フィールド(値マップ)を自動でセット(デバッグ版)
-- 2026-12-08 v0.8 設定で OK を押したら、そのツールをオンにする(デバッグ版)
-- 2026-12-08 v0.7 レイヤの表示を切り替える処理を取り下げ(デバッグ版)
-- 2026-12-08 v0.6 折りたたまれた非表示グループの中のレイヤも選択肢に出す方法を試す(デバッグ版)
-- 2026-12-08 v0.5 出力先を選んで OK でツールをオン、設定をプロジェクトごとに記憶、非表示レイヤも選択可能に(デバッグ版)
-- 2026-12-08 v0.4 範囲選択の不具合を修正(前回の選択が残る、自己交差した範囲で0件になる、軽く触れると一覧が空になる)(デバッグ版)
-- 2026-12-08 v0.3 ポリゴンモードを追加(自己交差はエラー)(デバッグ版)
-- 2026-12-08 v0.2 範囲選択モードを追加(デバッグ版)
-- 2026-12-07 v0.1 新規作成(デバッグログ付き)
+- 2026-12-09 v1.8 Only the menu button is shown until the first-run setting is done
+- 2026-12-09 v1.7 Input method changed to a "Use a pen" checkbox (off by default) (#14)
+- 2026-12-09 v1.6 Line icon changed to a curve (#13)
+- 2026-12-09 v1.5 Release. Option to show symbols on type buttons (#6); settings description no longer cut off
+- 2026-12-09 v1.4 Symbols on/off in common settings; symbol-only narrow buttons when every type has a symbol (debug)
+- 2026-12-09 v1.3 Symbols on type buttons, read from the legend (debug)
+- 2026-12-09 v1.2 Debug log button only in common settings
+- 2026-12-09 v1.1 Select: fixed not being able to select again after clearing; a light pen touch clears the selection
+- 2026-12-09 v1.0 Normal release (detailed investigation logs removed; the debug log screen stays in common settings)
+- 2026-12-09 v0.20 On phones, the tool buttons close automatically when a tool is turned on (debug)
+- 2026-12-09 v0.19 Fixed the plugin manager description disappearing (one sentence in English and Japanese) (debug)
+- 2026-12-09 v0.18 Language changes apply immediately; plugin manager description in English + Japanese (debug)
+- 2026-12-09 v0.17 English UI (shown when QField's language is not Japanese) (debug)
+- 2026-12-09 v0.16 Larger menu button icon (debug)
+- 2026-12-09 v0.15 Fixed not being able to place a point with a finger; removed automatic input detection (debug)
+- 2026-12-08 v0.14 Fixed not being able to place a point with a finger; larger menu button icon (debug)
+- 2026-12-08 v0.13 Fixed pen lines being cut short; first-run settings screen; menu marker moved to the bottom centre (debug)
+- 2026-12-08 v0.12 Fixed the pen no longer drawing; dedicated menu button icon (debug)
+- 2026-12-08 v0.11 Collapsible menu button and common settings (input method: auto / pen only / finger too) (debug)
+- 2026-12-08 v0.10 Compact type buttons (about 2/3 width; long text is cut at the end) (debug)
+- 2026-12-08 v0.9 Visible layers listed first; TYPE field (Value Map) set automatically (debug)
+- 2026-12-08 v0.8 Pressing OK in the settings turns the tool on (debug)
+- 2026-12-08 v0.7 Removed switching layer visibility (debug)
+- 2026-12-08 v0.6 Tried listing layers inside collapsed hidden groups (debug)
+- 2026-12-08 v0.5 OK turns the tool on; settings remembered per project; hidden layers selectable (debug)
+- 2026-12-08 v0.4 Select fixes (stale selection, 0 results with a self-intersecting lasso, a light touch emptying the list) (debug)
+- 2026-12-08 v0.3 Polygon mode (self-intersection is an error) (debug)
+- 2026-12-08 v0.2 Select mode (debug)
+- 2026-12-07 v0.1 First version (with debug log)
 
-## ライセンス
+## License
 
-MIT License(リポジトリ直下の LICENSE を参照)
+MIT License (see LICENSE at the repository root)

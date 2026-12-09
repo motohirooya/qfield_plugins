@@ -1,31 +1,31 @@
 # qfield_plugins
 
-QField 用プラグイン集 / QField plugins by motohirooya
+QField plugins by motohirooya
+
+日本語: [README_ja.md](README_ja.md)
 
 ## Pen Sketch
 
-ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別の選択と、ペンで囲んだ範囲選択もできます。
+Draw points, lines and polygons with a pen (or a finger) and save them as features without opening the attribute form. You can also pick a type from a Value Map and select features by drawing a lasso.
 
-Draw points, lines and polygons with a pen (or a finger) and save them without the attribute form.
-
-- 説明 / Details: [pen-sketch](pen-sketch/)
-- インストールURL / Install URL:
+- Details: [pen-sketch](pen-sketch/)
+- Install URL:
 
 ```
 https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip
 ```
 
-## インストール方法 / How to install
+## How to install
 
-1. QField の 設定 → プラグイン を開く
-2. 「URLからプラグインをインストール」に上のURLを入れる
-3. プラグインを有効にする
+1. In QField, open Settings → Plugins
+2. Choose "Install plugin from URL" and enter the URL above
+3. Enable the plugin
 
-## その他 / Notes
+## Notes
 
-- 以前の Pen Auto Split と Point Stamp は Pen Sketch に統合しました(GitHub の履歴には残っています)。
-- 今後の予定: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
+- The earlier Pen Auto Split and Point Stamp plugins were merged into Pen Sketch (they remain in the GitHub history).
+- Plans: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
 
-## ライセンス / License
+## License
 
-MIT License([LICENSE](LICENSE))
+MIT License ([LICENSE](LICENSE))
