@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.6
+// Version: 1.7
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -20,12 +20,12 @@
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      このプラグインの zip の URL を入れてインストールし、有効にする
-//   2. 初めて使うときは入力方法(ペンのみ / 指でも描く)を選ぶ
+//   2. 初めて使うときは「ペンを使用する」をオンにするか決める(初期値オフ=指でも描ける)
 //   3. 各ツールのボタンを長押しして、その形の出力先レイヤ(必須)と
 //      種別フィールド(値マップのあるフィールド、または「種別なし」)を選ぶ。OK でそのツールがオンになる
 //   4. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
 //      別の形のボタンを押すと切り替わる
-//   5. ペンで描く(ペンのみのときは指で地図を動かす。指でも描くときは2本指で地図を動かす)
+//   5. 描く(「ペンを使用する」オンはペンで描き指で地図を動かす。オフは指でも描け、2本指で地図を動かす)
 //   6. 折りたたみボタンをタップするとツールのボタンが開閉する。長押しで共通の設定(入力方法、デバッグログ)。
 //      スマートフォンではツールをオンにすると自動で折りたたむ
 //
@@ -38,6 +38,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.7  入力方法を「ペンを使用する」のチェックボックスに変更(初期値オフ=指でも描ける)。
+//                    補足の説明を表示。以前の設定は引き継がず、更新後に初回の設定画面をもう一度出す(#14)
 //   2026-12-09 v1.6  ラインのアイコンを鉛筆から、両端に丸の付いた曲線に変更(#13)
 //   2026-12-09 v1.5  リリース版(#6 シンボルの絵を実機で確認)。共通の設定のチェックボックスの説明が
 //                    画面幅で切れていたので、短くして補足を下の行に分ける
@@ -141,14 +143,14 @@ Item {
 
   // ---- 共通の設定(端末ごとに記憶する) ----
   property bool expanded: true            // ツールのボタンを開いているか
-  property string inputMode: "pen"        // "pen"(ペンのみ) / "finger"(指でも描く)
+  property string inputMode: "finger"     // "pen"(ペンを使用する) / "finger"(指でも描く、初期値)
   property bool inputModeSet: false       // 入力方法を一度でも設定したか(未設定なら初回の設定画面を出す)
   property string pendingStart: ""        // 初回の設定画面の後にオンにするツール
   // 指でも描けるか
   property bool fingerAllowed: inputMode === "finger"
 
   function inputModeLabel(m) {
-    return m === "finger" ? tl("指でも描く", "Finger too") : tl("ペンのみ", "Pen only");
+    return m === "finger" ? tl("指でも描く", "Finger too") : tl("ペンを使用する", "Use a pen");
   }
 
   // 種別ボタンの表示用(今のモードの設定を写したもの)
@@ -490,11 +492,12 @@ Item {
   }
   function loadGlobal() {
     expanded = storeGetGlobal("expanded", "true") !== "false";
-    var im = storeGetGlobal("inputMode", "");
-    // 以前の「自動」は未設定とみなして、初回の設定画面で選び直してもらう
-    inputModeSet = im === "pen" || im === "finger";
+    // v1.7 から「ペンを使用する」のチェック(キー usePen)。以前の inputMode は引き継がず、
+    // 更新後は未設定として初回の設定画面をもう一度出す(#14)
+    var up = storeGetGlobal("usePen", "");
+    inputModeSet = up === "true" || up === "false";
     showSymbols = storeGetGlobal("showSymbols", "false") === "true";
-    inputMode = im === "finger" ? "finger" : "pen";
+    inputMode = up === "true" ? "pen" : "finger";
     log("共通の設定: 入力方法=" + (inputModeSet ? inputModeLabel(inputMode) : "未設定") + "" +
         " → 指で描く=" + (fingerAllowed ? "可" : "不可") + " / ボタン=" + (expanded ? "開" : "閉"));
   }
@@ -1528,13 +1531,13 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.6)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.7)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
 
     onAboutToShow: {
-      inputCombo.currentIndex = plugin.inputMode === "finger" ? 1 : 0;
+      penCheck.checked = plugin.inputModeSet && plugin.inputMode === "pen";
       symbolsCheck.checked = plugin.showSymbols;
     }
     onAccepted: {
@@ -1544,10 +1547,10 @@ Item {
         plugin.log("共通の設定変更: シンボルの絵=" + (symbolsCheck.checked ? "出す" : "出さない"));
         if (plugin.mode !== "" && plugin.mode !== "select") plugin.reloadTypes(plugin.mode);
       }
-      var v = inputCombo.currentIndex === 1 ? "finger" : "pen";
+      var v = penCheck.checked ? "pen" : "finger";
       plugin.inputMode = v;
       plugin.inputModeSet = true;
-      plugin.storeSetGlobal("inputMode", v);
+      plugin.storeSetGlobal("usePen", penCheck.checked ? "true" : "false");
       plugin.log("共通の設定変更: 入力方法=" + plugin.inputModeLabel(v) + " → 指で描く=" + (plugin.fingerAllowed ? "可" : "不可"));
       firstRun = false;
       // 初回の設定画面の後は、押したツールをそのままオンにする
@@ -1567,15 +1570,23 @@ Item {
         visible: commonDialog.firstRun
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: plugin.tl("はじめに、描き方を選んでください。あとから折りたたみボタンの長押しで変えられます。",
+        text: plugin.tl("はじめに、描き方を決めてください。あとから折りたたみボタンの長押しで変えられます。",
                        "First, choose how to draw. You can change it later by long-pressing the menu button.")
       }
-      Label { text: plugin.tl("入力方法", "Input method") }
-      ComboBox {
-        id: inputCombo
+      // 入力方法(#14)。オフ(初期値)は指でも描ける。オンはペンだけで描き、指は地図の操作
+      CheckBox {
+        id: penCheck
         Layout.fillWidth: true
-        model: [plugin.tl("ペンのみ(指で地図を動かす)", "Pen only (move the map with fingers)"),
-                plugin.tl("指でも描く(2本指で地図を動かす)", "Finger too (move the map with two fingers)")]
+        text: plugin.tl("ペンを使用する", "Use a pen")
+      }
+      Label {
+        Layout.fillWidth: true
+        Layout.leftMargin: 8
+        wrapMode: Text.WordWrap
+        font.pixelSize: 12
+        opacity: 0.8
+        text: plugin.tl("オンにすると、ペンだけで描きます。指は地図の移動と拡大に使います。",
+                       "When on, only the pen draws. Use your fingers to pan and zoom the map.")
       }
       CheckBox {
         id: symbolsCheck
@@ -1600,8 +1611,8 @@ Item {
         visible: !commonDialog.firstRun
         onClicked: {
           plugin.inputModeSet = false;
-          plugin.inputMode = "pen";
-          plugin.storeSetGlobal("inputMode", "");
+          plugin.inputMode = "finger";
+          plugin.storeSetGlobal("usePen", "");
           plugin.log("入力方法をリセット");
           commonDialog.reject();
         }
@@ -1664,7 +1675,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.6");
+    log("プラグイン読み込み完了 v1.7");
     detectLanguage();
     initStore();
     loadGlobal();

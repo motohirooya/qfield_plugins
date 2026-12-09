@@ -9,7 +9,7 @@ Author: motohirooya / License: MIT
 
 Pen Sketch is a QField plugin for drawing points, lines and polygons with a pen (or a finger) and saving them as features without opening the attribute form.
 
-- Tap the menu button to show/hide the tools (Point, Line, Polygon, Select). Long-press it for common settings (input method: pen only / finger too).
+- Tap the menu button to show/hide the tools (Point, Line, Polygon, Select). Long-press it for common settings ("Use a pen": off by default = draw with a finger too; on = only the pen draws and fingers move the map).
 - Tap a tool to turn it on; long-press it to choose the output layer and the type field (a field with a Value Map). Settings are remembered per project.
 - Point: placed where the pen touches (or where you tap with a finger). Line / Polygon: saved when you lift the pen. A self-intersecting polygon is not saved.
 - Select: draw a lasso to select the features it touches in QField's feature list.
@@ -25,12 +25,12 @@ QField の 設定 → プラグイン →「URLからプラグインをインス
 ## 使い方
 
 - ツールバーに **折りたたみボタン** と、**ポイント**(ピン)、**ライン**(ペン)、**ポリゴン**、**範囲選択**(投げ縄)のボタンが出ます
-- 初めて使うときは、最初に入力方法(ペンのみ / 指でも描く)を選ぶ画面が出ます
+- 初めて使うときは、最初に「ペンを使用する」を決める画面が出ます(v1.7 に更新したときも一度出ます)
 - 折りたたみボタン **タップ**: ツールのボタンを開閉します(下側の三角: ▲開いている / ▼閉じている)。閉じている間は、オンのツールの絵で表示されます
-- 折りたたみボタン **長押し**: 共通の設定(入力方法、種別ボタンにシンボルの絵を出すか、デバッグログ)
+- 折りたたみボタン **長押し**: 共通の設定(ペンを使用する、種別ボタンにシンボルの絵を出すか、デバッグログ)
   - シンボルの絵は、QField の凡例で出力先レイヤを開いているときに読めます。全部の種別に絵があれば、種別ボタンは絵だけの細い表示になります
-  - 入力方法「ペンのみ」: ペンで描き、指で地図を動かします(タブレット+ペン向け)
-  - 入力方法「指でも描く」: スマートフォンなど、ペンが無いとき向け
+  - 「ペンを使用する」オン: ペンだけで描き、指で地図を動かします(タブレット+ペン向け)
+  - 「ペンを使用する」オフ(初期値): 指でも描けます。スマートフォンなど、ペンが無いとき向け
 - スマートフォンなど画面が小さいときは、ツールをオンにすると自動で折りたたみます(ズームボタンと重ならないように)
   - 指で描くときは、指1本で描き、2本指で地図を動かします。ポイントは指でタップして置きます
 - ボタン **タップ**: その形のモードのオン/オフ。別の形のボタンを押すと切り替わります
@@ -54,6 +54,7 @@ QField の 設定 → プラグイン →「URLからプラグインをインス
 
 ## 履歴
 
+- 2026-12-09 v1.7 入力方法を「ペンを使用する」チェックボックスに(初期値オフ)(#14)
 - 2026-12-09 v1.6 ラインのアイコンを曲線に変更(#13)
 - 2026-12-09 v1.5 リリース版。種別ボタンにシンボルの絵を出すオプション(#6)、共通の設定の説明が切れないように修正
 - 2026-12-09 v1.4 シンボルの絵を共通の設定でオン/オフ、全部に絵があるときは絵だけの細いボタンに(デバッグ版)
