@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.7
+// Version: 1.8
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -20,7 +20,7 @@
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      このプラグインの zip の URL を入れてインストールし、有効にする
-//   2. 初めて使うときは「ペンを使用する」をオンにするか決める(初期値オフ=指でも描ける)
+//   2. 初めて使うときは折りたたみボタンだけが出る。押して「ペンを使用する」をオンにするか決める(初期値オフ=指でも描ける)
 //   3. 各ツールのボタンを長押しして、その形の出力先レイヤ(必須)と
 //      種別フィールド(値マップのあるフィールド、または「種別なし」)を選ぶ。OK でそのツールがオンになる
 //   4. ボタンをタップするとその形のモードになる。もう一度タップするとオフ。
@@ -38,6 +38,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴:
+//   2026-12-09 v1.8  初回の設定が済むまでは折りたたみボタンだけを出し、タップでも長押しでも初回の設定画面を出す。
+//                    OK でツールのボタンが出る(共通の設定を開いた後にツールを押すと初回の画面が出ていたため)
 //   2026-12-09 v1.7  入力方法を「ペンを使用する」のチェックボックスに変更(初期値オフ=指でも描ける)。
 //                    補足の説明を表示。以前の設定は引き継がず、更新後に初回の設定画面をもう一度出す(#14)
 //   2026-12-09 v1.6  ラインのアイコンを鉛筆から、両端に丸の付いた曲線に変更(#13)
@@ -517,6 +519,12 @@ Item {
     }
   }
 
+  // 初回の設定画面を出す(折りたたみボタンから。ツールのボタンは設定が済むまで出ない)
+  function openFirstRun() {
+    pendingStart = "";
+    commonDialog.firstRun = true;
+    commonDialog.open();
+  }
   function setExpanded(v) {
     expanded = v;
     storeSetGlobal("expanded", v ? "true" : "false");
@@ -1343,14 +1351,16 @@ Item {
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
-    onClicked: { plugin.refreshLanguage(); plugin.setExpanded(!plugin.expanded); }
-    onPressAndHold: { plugin.refreshLanguage(); commonDialog.open(); }
+    // 初回の設定が済んでいないときは、タップでも長押しでも初回の設定画面を出す
+    onClicked: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else plugin.setExpanded(!plugin.expanded); }
+    onPressAndHold: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else commonDialog.open(); }
   }
 
   // ---- ツールバーボタン: タップでモード切り替え、長押しで設定 ----
   QfToolButton {
     id: pointButton
-    visible: plugin.expanded
+    // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
+    visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-point.svg")
     iconColor: plugin.mode === "point" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "point" ? "#ffffff" : Theme.darkGray
@@ -1361,7 +1371,8 @@ Item {
 
   QfToolButton {
     id: lineButton
-    visible: plugin.expanded
+    // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
+    visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-line.svg")
     iconColor: plugin.mode === "line" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "line" ? "#ffffff" : Theme.darkGray
@@ -1372,7 +1383,8 @@ Item {
 
   QfToolButton {
     id: polygonButton
-    visible: plugin.expanded
+    // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
+    visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-polygon.svg")
     iconColor: plugin.mode === "polygon" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "polygon" ? "#ffffff" : Theme.darkGray
@@ -1383,7 +1395,8 @@ Item {
 
   QfToolButton {
     id: selectButton
-    visible: plugin.expanded
+    // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
+    visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-select.svg")
     iconColor: plugin.mode === "select" ? Theme.mainColor : "white"
     bgcolor: plugin.mode === "select" ? "#ffffff" : Theme.darkGray
@@ -1531,7 +1544,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.7)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.8)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1552,6 +1565,8 @@ Item {
       plugin.inputModeSet = true;
       plugin.storeSetGlobal("usePen", penCheck.checked ? "true" : "false");
       plugin.log("共通の設定変更: 入力方法=" + plugin.inputModeLabel(v) + " → 指で描く=" + (plugin.fingerAllowed ? "可" : "不可"));
+      // 初回の設定が済んだら、ツールのボタンを開いて見せる
+      if (firstRun && !plugin.expanded) plugin.setExpanded(true);
       firstRun = false;
       // 初回の設定画面の後は、押したツールをそのままオンにする
       if (plugin.pendingStart !== "") {
@@ -1675,7 +1690,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.7");
+    log("プラグイン読み込み完了 v1.8");
     detectLanguage();
     initStore();
     loadGlobal();
