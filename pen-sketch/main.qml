@@ -38,7 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
-//   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物を追加しない(デバッグ版)
+//   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物の追加と範囲選択をしない(デバッグ版)
 //   2026-12-10 v1.21 ペンのタップ(ポイントの配置、ライン・ポリゴンでのタップ)で QField が開く地物の一覧を、
 //                    開いたら閉じる(v1.17〜v1.20 はデバッグ版での試行)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
@@ -738,7 +738,7 @@ Item {
     pendingVertices = [];
     previewCanvas.requestPaint();
     // 編集モードならオンにするときに知らせる(追加は保存のときに止める)
-    if (mode !== m && m !== "select" && qfEditing() === true)
+    if (mode !== m && qfEditing() === true)
       toast(tl("QField が編集モードです。閲覧モードにしてください", "QField is in edit mode. Switch to browse mode"));
     if (mode === m) {
       mode = "";
@@ -1033,6 +1033,12 @@ Item {
     var verts = pendingVertices;
     pendingVertices = [];
     previewCanvas.requestPaint();
+    // 編集モードでは選択も QField の編集と干渉するので、何もしない(v1.22)
+    if (qfEditing() === true) {
+      toast(tl("QField が編集モードのため選択しません。閲覧モードにしてください", "Not selected: QField is in edit mode. Switch to browse mode"));
+      log("編集モードのため選択しない");
+      return;
+    }
     if (verts.length < 3) { clearSelection("触れただけ"); return; }
     // 画面上で小さすぎる範囲(ペンが軽く触れただけ)は無視する。一覧はそのまま残す
     var minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
