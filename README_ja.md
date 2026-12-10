@@ -12,7 +12,7 @@ English: [README.md](README.md)
 - インストールURL:
 
 ```
-https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip
+https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip
 ```
 
 ## インストール方法
@@ -23,7 +23,6 @@ https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketc
 
 ## その他
 
-- 以前の Pen Auto Split と Point Stamp は Pen Sketch に統合しました(GitHub の履歴には残っています)。
 - 今後の予定: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
 
 ## ライセンス

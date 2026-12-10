@@ -12,7 +12,7 @@ Draw points, lines and polygons with a pen (or a finger) and save them as featur
 - Install URL:
 
 ```
-https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip
+https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip
 ```
 
 ## How to install
@@ -23,7 +23,6 @@ https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketc
 
 ## Notes
 
-- The earlier Pen Auto Split and Point Stamp plugins were merged into Pen Sketch (they remain in the GitHub history).
 - Plans: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
 
 ## License

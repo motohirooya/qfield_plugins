@@ -1,7 +1,6 @@
 # Pen Sketch (QField plugin)
 
 A QField app plugin for drawing points, lines and polygons with a pen (or a finger) and saving them as features without opening the attribute form.
-It merges the earlier Pen Auto Split (lines with a pen) and Point Stamp (points with a pen) plugins.
 
 Author: motohirooya / License: MIT
 
@@ -11,7 +10,7 @@ Author: motohirooya / License: MIT
 
 In QField, go to Settings → Plugins → "Install plugin from URL", enter this URL and enable the plugin.
 
-`https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
+`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
 
 ## Usage
 

@@ -1,7 +1,6 @@
 # Pen Sketch(QField プラグイン)
 
 ペンで描いた点・線・面を、属性フォームを開かずにそのまま地物として保存する QField 用アプリプラグインです。
-Pen Auto Split(ペンで線)と Point Stamp(ペンで点)を1つにまとめたものです。
 
 Author: motohirooya / License: MIT
 
@@ -11,7 +10,7 @@ English: [README.md](README.md)
 
 QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
 
-`https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
+`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
 
 ## 使い方
 
