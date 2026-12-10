@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.17 (デバッグ版)
+// Version: 1.18 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.18 ポイントのツールがオンの間は QField の地図のタップ処理を止め、一覧が開かないようにする(デバッグ版)
 //   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
 //                    ツールがオフのときは、ボタンに足したペン用の TapHandler で受ける(v1.13)
@@ -1623,7 +1624,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.17)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.18)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1763,13 +1764,41 @@ Item {
     }
   }
 
+  // ポイントのツールがオンの間は、QField の地図のタップ処理(objectName "pointHandler")を止める(v1.18)。
+  // ペンで点を置くタップを QField が「地物を調べる」操作として受け取り、地物の一覧が一瞬開くため
+  // (v1.17 の実機ログ: 置いた直後に state=FeatureList)。ツールをオフにしたら元に戻す。
+  property var qfPointHandler: null
+  property bool qfPointHandlerWas: true
+  onModeChanged: syncPointHandler()
+  function syncPointHandler() {
+    try {
+      if (!qfPointHandler) {
+        var kids = mapCanvas.children;
+        for (var i = 0; i < kids.length; i++) if (kids[i].objectName === "pointHandler") { qfPointHandler = kids[i]; break; }
+        if (!qfPointHandler) { log("pointHandler が見つからない"); return; }
+      }
+      var off = mode === "point";
+      if (off && qfPointHandler.enabled) {
+        qfPointHandlerWas = true;
+        qfPointHandler.enabled = false;
+        log("QField の地図のタップ処理を止めた(ポイント)");
+      } else if (!off && !qfPointHandler.enabled && qfPointHandlerWas) {
+        qfPointHandler.enabled = true;
+        log("QField の地図のタップ処理を戻した");
+      }
+    } catch (e) { log("pointHandler の切り替えで例外: " + e); }
+  }
+  Component.onDestruction: {
+    try { if (qfPointHandler && !qfPointHandler.enabled && qfPointHandlerWas) qfPointHandler.enabled = true; } catch (e) {}
+  }
+
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(menuButton);
     iface.addItemToPluginsToolbar(pointButton);
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.17");
+    log("プラグイン読み込み完了 v1.18");
     detectLanguage();
     initStore();
     loadGlobal();
