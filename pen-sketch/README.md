@@ -12,6 +12,26 @@ In QField, go to Settings → Plugins → "Install plugin from URL", enter this 
 
 `https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
 
+## Preparing in QGIS
+
+Before using the plugin in QField, prepare the output layer in QGIS.
+
+1. **Create a field**
+   Add a text field `TYPE` to the output layer to store the type.
+2. **Set the symbology**
+   Layer Styling → choose "Categorized" and set Value to `TYPE`.
+   Edit the symbol, value and legend for each type.
+3. **Set a Value Map**
+   Layer Properties → Attributes Form → field `TYPE` → Widget Type: "Value Map".
+   Edit the values and descriptions. **Use the same values as the categories in step 2.**
+
+![Value Map and categories](images/valuemap_en.png)
+
+- Type buttons show the description; the value is written to the feature.
+- When the values match the categories, features are drawn with the symbol of their type.
+  With "Show symbols on type buttons" on in the common settings, the buttons show those symbols too.
+- A field named `TYPE` is chosen automatically when you choose the layer. Other names can be chosen in the settings.
+
 ## Usage
 
 - The toolbar shows a **menu button** and the **Point** (pin), **Line** (curve), **Polygon** and **Select** (lasso) buttons
@@ -37,7 +57,7 @@ In QField, go to Settings → Plugins → "Install plugin from URL", enter this 
 ## Requirements
 
 - An output layer must be chosen for each shape (Point: Point / MultiPoint, Line: LineString / MultiLineString, Polygon: Polygon / MultiPolygon)
-- The type field is chosen from fields with a "Value Map" set in QGIS. When you choose a layer, a TYPE field with a Value Map is set automatically if there is one. With "(No type)", only the geometry is saved and no attribute is written
+- The type field is chosen from fields with a "Value Map" (see "Preparing in QGIS"). With "(No type)", only the geometry is saved and no attribute is written
 - Other attributes are not entered, so constraints such as required fields must be satisfied by default values
 - The output layer, type field and chosen type of each tool are remembered per project
 - Hidden layers also appear in the list (below the visible layers, marked "(hidden)"). The plugin does not change layer visibility (turn the layer on in the legend to see what you drew)
