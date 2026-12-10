@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.21 (デバッグ版)
+// Version: 1.21
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,10 +38,8 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
-//   2026-12-10 v1.21 ライン・ポリゴンでペンをタップしたときに開く一覧も閉じる(デバッグ版)
-//   2026-12-10 v1.20 開いた一覧は QField の処理が終わってから閉じ、少し後にもう一度確かめる(空の一覧が残ったため)(デバッグ版)
-//   2026-12-10 v1.19 ポイントを置いたときに開く一覧を、state の変化を受けてその場で閉じる(v1.18 の pointHandler 停止は効かず取り消し)(デバッグ版)
-//   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
+//   2026-12-10 v1.21 ペンのタップ(ポイントの配置、ライン・ポリゴンでのタップ)で QField が開く地物の一覧を、
+//                    開いたら閉じる(v1.17〜v1.20 はデバッグ版での試行)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
 //                    ツールがオフのときは、ボタンに足したペン用の TapHandler で受ける(v1.13)
 //   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
@@ -1057,7 +1055,7 @@ Item {
     listWatchTimer.stop();
     log("ペンのタップで開いた一覧を閉じる(state=" + st + ")");
     Qt.callLater(function() {
-      resetFeatureForm(featureFormAndModel(), "ポイント配置");
+      resetFeatureForm(featureFormAndModel(), "ペンのタップ");
       listRecheckTimer.restart();
     });
   }
@@ -1067,7 +1065,7 @@ Item {
     onTriggered: {
       var fm = plugin.featureFormAndModel();
       var st = plugin.safe(function() { return fm.ff.state; });
-      if (fm.ff && st !== "Hidden") plugin.resetFeatureForm(fm, "ポイント配置・再確認");
+      if (fm.ff && st !== "Hidden") plugin.resetFeatureForm(fm, "ペンのタップ・再確認");
     }
   }
   Connections {
