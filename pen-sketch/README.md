@@ -16,7 +16,7 @@ In QField, go to Settings → Plugins → "Install plugin from URL", enter this 
 
 - The toolbar shows a **menu button** and the **Point** (pin), **Line** (curve), **Polygon** and **Select** (lasso) buttons
 - The first time, only the menu button is shown. Press it to open a screen where you decide on "Use a pen"; press OK to show the tool buttons (this screen also appears once after updating to v1.7 or later)
-- Menu button **tap**: show/hide the tool buttons (triangle at the bottom: ▲ open / ▼ closed). While closed, it shows the icon of the active tool
+- Menu button **tap**: show/hide the tool buttons (triangle at the bottom: ▲ open / ▼ closed). While closed, it shows the icon of the active tool; opening the buttons turns that tool off
 - Menu button **long-press**: common settings ("Use a pen", show symbols on type buttons, debug log)
   - Symbols can be read when the output layer is expanded in QField's legend. If every type has a symbol, the type buttons show symbols only and become narrower
   - "Use a pen" on: only the pen draws; fingers move the map (for tablets with a pen)
@@ -45,6 +45,7 @@ In QField, go to Settings → Plugins → "Install plugin from URL", enter this 
 
 ## History
 
+- 2026-12-10 v1.9 Expanding the tool buttons with the menu button turns off the active tool (#15)
 - 2026-12-09 v1.8 Only the menu button is shown until the first-run setting is done
 - 2026-12-09 v1.7 Input method changed to a "Use a pen" checkbox (off by default) (#14)
 - 2026-12-09 v1.6 Line icon changed to a curve (#13)

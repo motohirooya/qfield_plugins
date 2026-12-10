@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.8
+// Version: 1.9
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.9  折りたたみボタンで展開するとき、選んでいたツールを解除する(#15)
 //   2026-12-09 v1.8  初回の設定が済むまでは折りたたみボタンだけを出す(#14)
 //   2026-12-09 v1.7  入力方法を「ペンを使用する」のチェックボックスに変更(初期値オフ=指でも描ける)(#14)
 //   2026-12-09 v1.6  ラインのアイコンを曲線に変更(#13)
@@ -703,6 +704,20 @@ Item {
   }
 
   // ボタンを押したとき。同じ形ならオフ、違えば切り替え。出力先が未選択なら設定を開く(#8)。
+  // 折りたたみボタンのタップ(#15)。折りたたまれていてツールが選ばれているときは、
+  // ツールを解除してから展開する(解除か別のツールを選ぶために押すことがほとんどのため)。
+  // メッセージは出さない(ボタンの絵が鉛筆に戻るので分かる)。展開中に押したときは、ツールを選んだまま閉じる
+  function menuTapped() {
+    if (!expanded && mode !== "") {
+      log(modeLabel(mode) + " オフ(展開で解除)");
+      mode = "";
+      pendingVertices = [];
+      previewCanvas.requestPaint();
+      syncPalette();
+    }
+    setExpanded(!expanded);
+  }
+
   function toggleMode(m) {
     refreshLanguage();
     // 初めて使うときは、先に入力方法を決めてもらう
@@ -1291,7 +1306,7 @@ Item {
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
     // 初回の設定が済んでいないときは、タップでも長押しでも初回の設定画面を出す
-    onClicked: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else plugin.setExpanded(!plugin.expanded); }
+    onClicked: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else plugin.menuTapped(); }
     onPressAndHold: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else commonDialog.open(); }
   }
 
@@ -1483,7 +1498,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.8)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.9)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1629,7 +1644,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.8");
+    log("プラグイン読み込み完了 v1.9");
     detectLanguage();
     initStore();
     loadGlobal();
