@@ -6,12 +6,6 @@ Author: motohirooya / License: MIT
 
 日本語: [README_ja.md](README_ja.md)
 
-## Install
-
-In QField, go to Settings → Plugins → "Install plugin from URL", enter this URL and enable the plugin.
-
-`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
-
 ## Preparing in QGIS
 
 Before using the plugin in QField, prepare the output layer in QGIS.
@@ -31,6 +25,12 @@ Before using the plugin in QField, prepare the output layer in QGIS.
 - When the values match the categories, features are drawn with the symbol of their type.
   With "Show symbols on type buttons" on in the common settings, the buttons show those symbols too.
 - A field named `TYPE` is chosen automatically when you choose the layer. Other names can be chosen in the settings.
+
+## Install
+
+In QField, go to Settings → Plugins → "Install plugin from URL", enter this URL and enable the plugin.
+
+`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
 
 ## Usage
 

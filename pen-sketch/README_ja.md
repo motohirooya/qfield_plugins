@@ -6,12 +6,6 @@ Author: motohirooya / License: MIT
 
 English: [README.md](README.md)
 
-## インストール
-
-QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
-
-`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
-
 ## QGISでの準備
 
 QField で使う前に、QGIS で出力先のレイヤを用意します。
@@ -31,6 +25,12 @@ QField で使う前に、QGIS で出力先のレイヤを用意します。
 - 値とカテゴリ値が同じなら、描いた地物は種別ごとのシンボルで表示されます。
   共通の設定で「種別ボタンに絵を出す」をオンにすると、ボタンにもそのシンボルが出ます。
 - フィールド名が `TYPE` なら、レイヤを選んだときに自動で選ばれます。別の名前でも、設定で選べます。
+
+## インストール
+
+QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
+
+`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
 
 ## 使い方
 
