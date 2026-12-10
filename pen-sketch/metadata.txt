@@ -3,5 +3,5 @@ name=Pen Sketch
 description="Draw points / lines / polygons with a pen or finger and save them without the attribute form. ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別選択と範囲選択もできます。"
 author=motohirooya
 icon=icon.svg
-version=1.14
+version=1.15
 homepage=https://github.com/motohirooya/qfield_plugins
