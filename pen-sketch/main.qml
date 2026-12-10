@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.10
+// Version: 1.11
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
 //   2026-12-10 v1.10 初回の設定が済むまでは、折りたたみボタンを閉じた絵(▼)にする
 //   2026-12-10 v1.9  折りたたみボタンで展開するとき、選んでいたツールを解除する(#15)
 //   2026-12-09 v1.8  初回の設定が済むまでは折りたたみボタンだけを出す(#14)
@@ -1500,7 +1501,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.10)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.11)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1533,6 +1534,8 @@ Item {
     }
     onRejected: { firstRun = false; plugin.pendingStart = ""; }
 
+    // 初回の設定画面と共通の設定は同じ画面。設定項目は firstRun で出し分けない
+    // (今後足す項目も、そのまま初回にも出る)。初回だけ違うのは、題名・案内文・リセットボタン
     ColumnLayout {
       anchors.fill: parent
       spacing: 8
@@ -1541,8 +1544,8 @@ Item {
         visible: commonDialog.firstRun
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: plugin.tl("はじめに、描き方を決めてください。あとから折りたたみボタンの長押しで変えられます。",
-                       "First, choose how to draw. You can change it later by long-pressing the menu button.")
+        text: plugin.tl("はじめに、設定を確認してください。あとから折りたたみボタンの長押しで変えられます。",
+                       "First, check the settings. You can change them later by long-pressing the menu button.")
       }
       // 入力方法(#14)。オフ(初期値)は指でも描ける。オンはペンだけで描き、指は地図の操作
       CheckBox {
@@ -1561,13 +1564,11 @@ Item {
       }
       CheckBox {
         id: symbolsCheck
-        visible: !commonDialog.firstRun
         Layout.fillWidth: true
         text: plugin.tl("種別ボタンに絵を出す", "Show symbols on type buttons")
       }
       // 補足は折り返して表示する(チェックボックスの文字は折り返せず、スマートフォンで切れるため)
       Label {
-        visible: !commonDialog.firstRun
         Layout.fillWidth: true
         Layout.leftMargin: 8
         wrapMode: Text.WordWrap
@@ -1579,7 +1580,7 @@ Item {
       Button {
         text: plugin.tl("入力方法をリセット(初回の設定画面に戻す)", "Reset input method (show the first-run screen)")
         Layout.fillWidth: true
-        visible: !commonDialog.firstRun
+        visible: !commonDialog.firstRun   // 初回は戻す先が無いので出さない
         onClicked: {
           plugin.inputModeSet = false;
           plugin.inputMode = "finger";
@@ -1646,7 +1647,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.10");
+    log("プラグイン読み込み完了 v1.11");
     detectLanguage();
     initStore();
     loadGlobal();
