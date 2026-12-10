@@ -97,7 +97,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
-- 2026-12-10 v1.12 Fixed buttons on the map (such as the right toolbar) not responding to the pen while a tool is on (debug)
+- 2026-12-10 v1.13 The plugin's buttons (menu and tools) can be tapped and long-pressed with the pen (debug)
 - 2026-12-10 v1.11 The first-run screen shows the same settings as the common settings
 - 2026-12-10 v1.10 The menu button shows the closed icon (▼) until the first-run setting is done
 - 2026-12-10 v1.9 Expanding the tool buttons with the menu button turns off the active tool (#15)
