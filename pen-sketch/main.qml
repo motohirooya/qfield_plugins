@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.13 (デバッグ版)
+// Version: 1.14 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.14 ツールがオンのとき、地図の上のボタンの位置ではペンの操作を描画に回さない(デバッグ版)
 //   2026-12-10 v1.13 プラグインのボタン(折りたたみ・ツール)をペンでタップ・長押しできるようにする。
 //                    QField のボタンはペンに反応しないため、ペン用の TapHandler を足す(デバッグ版)
 //   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
@@ -792,6 +793,64 @@ Item {
     log("種別選択: " + (typeItems[i] ? typeItems[i].label : i));
   }
 
+  // 地図の上のボタン(QField のズームや現在地、プラグインのツールバーなど)の上か(v1.14)。
+  // v1.13 の実機ログから、これらのボタンは地図(mapCanvas)の中にあり、描画用の層(z 1000)が
+  // その上に重なってペンの操作を先に受け取っていると判断した。
+  // そこで、押した位置にある mapCanvas 以下の部品を(描画用の層と種別ボタンを除いて)たどり、
+  // ボタン(clicked と pressed を持ち、地図の 1/4 より小さい部品)があれば true にする。
+  property int uiProbeLogs: 0
+  function isButtonLike(c) {
+    return c && c.visible && c.enabled && c.clicked !== undefined && c.pressed !== undefined &&
+           c.width * c.height < mapCanvas.width * mapCanvas.height / 4;
+  }
+  function findButtonAt(item, x, y, depth) {
+    if (depth > 12) return null;
+    var kids = item.children;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      var c = kids[i];
+      if (!c || c === overlay || c === palette || !c.visible) continue;
+      var q = item.mapToItem(c, x, y);
+      if (q.x < 0 || q.y < 0 || q.x > c.width || q.y > c.height) {
+        // 大きさ0の入れ物(位置だけの親)の中にボタンがあることもあるので、その場合は中も見る
+        if (c.width > 0 || c.height > 0) continue;
+      }
+      if (isButtonLike(c)) return c;
+      var f = findButtonAt(c, q.x, q.y, depth + 1);
+      if (f) return f;
+    }
+    return null;
+  }
+  // 地図の外(画面全体)にあるボタンも念のため見る
+  function overUi(pos) {
+    try {
+      var g = overlay.mapToItem(mapCanvas, pos.x, pos.y);
+      var b = findButtonAt(mapCanvas, g.x, g.y, 0);
+      if (!b) {
+        var root = mainWindow.contentItem;
+        var h = overlay.mapToItem(root, pos.x, pos.y);
+        b = findButtonAt(root, h.x, h.y, 0);
+      }
+      if (b) {
+        if (uiProbeLogs < 20) { uiProbeLogs++; log("ボタンの上なので描かない: " + String(b) + (b.objectName ? "(" + b.objectName + ")" : "")); }
+        return true;
+      }
+    } catch (e) { log("ボタンの判定で例外: " + e); }
+    return false;
+  }
+  // デバッグ用: 押した位置にある mapCanvas の子の一覧(最初の数回だけ)
+  function describeAt(pos) {
+    try {
+      var g = overlay.mapToItem(mapCanvas, pos.x, pos.y);
+      var out = [];
+      var kids = mapCanvas.children;
+      for (var i = 0; i < kids.length; i++) {
+        var c = kids[i];
+        out.push(String(c).replace(/\(0x[0-9a-f]+\)/, "") + (c.objectName ? "(" + c.objectName + ")" : "") + " z=" + c.z + (c.visible ? "" : " 非表示"));
+      }
+      return "mapCanvas の子 " + kids.length + " 件: " + out.join(", ");
+    } catch (e) { return "部品の一覧で例外: " + e; }
+  }
+
   // ---- 保存 ----
   // 種別ボタンの上か(ボタン操作が下の地図にも届くことがあるため、そこでは描かない)
   function onPalette(pos) {
@@ -1073,6 +1132,10 @@ Item {
     z: 1000
     visible: plugin.mode !== ""
     enabled: plugin.mode !== ""
+    // ボタンの上では、この層(と中のハンドラ)が操作を受け取らないようにする(v1.14)
+    containmentMask: QtObject {
+      function contains(point) { return !plugin.overUi(point); }
+    }
 
     // ---- 1回の操作(押してから離すまで)の状態 ----
     property bool gestureFinger: false   // 指で操作しているか
@@ -1171,6 +1234,7 @@ Item {
           // 指では押した位置が当てにならないことがあるので、今の位置を基準にする
           overlay.startPos = overlay.validPos(c) ? Qt.point(c.x, c.y) : overlay.pointPos;
           if (overlay.touchCount > 0 && overlay.startPos) overlay.pointPos = overlay.startPos;
+          if (plugin.uiProbeLogs < 3) { plugin.uiProbeLogs++; plugin.log("描き始め " + Math.round(p.x) + "," + Math.round(p.y) + " / " + plugin.describeAt(p)); }
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
           else if (plugin.mode === "select") plugin.lassoStart(p);
         } else {
@@ -1548,7 +1612,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.13)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.14)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1694,7 +1758,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.13");
+    log("プラグイン読み込み完了 v1.14");
     detectLanguage();
     initStore();
     loadGlobal();
