@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.18 (デバッグ版)
+// Version: 1.19 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,7 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
-//   2026-12-10 v1.18 ポイントのツールがオンの間は QField の地図のタップ処理を止め、一覧が開かないようにする(デバッグ版)
+//   2026-12-10 v1.19 ポイントを置いたときに開く一覧を、state の変化を受けてその場で閉じる(v1.18 の pointHandler 停止は効かず取り消し)(デバッグ版)
 //   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
 //                    ツールがオフのときは、ボタンに足したペン用の TapHandler で受ける(v1.13)
@@ -1033,32 +1033,44 @@ Item {
     log("一覧を閉じた後: state=" + safe(function() { return ff.state; }) + " count=" + safe(function() { return model.count; }));
   }
 
-  // ポイントを置いたとき、QField がそのタップで地物の一覧を開くことがある(v1.17)。
-  // 置く前に一覧が閉じていた場合だけ、少しの間ようすを見て、開いたら閉じる
-  // (自分で開いていた一覧は閉じない)
-  property int listWatchLeft: 0
+  // ポイントを置いたとき、QField がそのタップで地物の一覧を開く(v1.17 の実機ログ: 置いた直後に
+  // state=FeatureList)。置く前に一覧が閉じていた場合だけ、約1.2秒の間 featureForm の state を見張り、
+  // 開いたらその場で閉じる(v1.19: タイマーで見ると一瞬見えるので、state の変化を直接受ける)。
+  // 自分で開いていた一覧は閉じない。QField の pointHandler を止めても防げなかった(v1.18)。
+  property var watchedForm: null
+  property bool listWatching: false
   function watchFeatureList() {
     var fm = featureFormAndModel();
     var st = safe(function() { return fm.ff.state; });
-    if (!fm.ff || st !== "Hidden") { listWatchLeft = 0; return; }
-    listWatchLeft = 12;   // 100ms × 12 = 約1.2秒
+    if (!fm.ff || st !== "Hidden") { listWatching = false; return; }
+    watchedForm = fm.ff;
+    listWatching = true;
     listWatchTimer.restart();
+  }
+  function closeOpenedList(st) {
+    listWatching = false;
+    listWatchTimer.stop();
+    log("ポイントを置いたときに開いた一覧を閉じる(state=" + st + ")");
+    resetFeatureForm(featureFormAndModel(), "ポイント配置");
+  }
+  Connections {
+    target: plugin.watchedForm
+    ignoreUnknownSignals: true
+    function onStateChanged() {
+      if (!plugin.listWatching) return;
+      var st = plugin.safe(function() { return plugin.watchedForm.state; });
+      if (st !== "Hidden") plugin.closeOpenedList(st);
+    }
   }
   Timer {
     id: listWatchTimer
-    interval: 100
-    repeat: true
+    interval: 1200
     onTriggered: {
-      var fm = plugin.featureFormAndModel();
-      var st = plugin.safe(function() { return fm.ff.state; });
-      if (fm.ff && st !== "Hidden") {
-        stop();
-        plugin.listWatchLeft = 0;
-        plugin.log("ポイントを置いたときに開いた一覧を閉じる(state=" + st + ")");
-        plugin.resetFeatureForm(fm, "ポイント配置");
-        return;
-      }
-      if (--plugin.listWatchLeft <= 0) stop();
+      // 念のため最後に一度だけ確かめる
+      if (!plugin.listWatching) return;
+      var st = plugin.safe(function() { return plugin.watchedForm.state; });
+      if (st !== "Hidden") plugin.closeOpenedList(st + " 時間切れで確認");
+      plugin.listWatching = false;
     }
   }
 
@@ -1624,7 +1636,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.18)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.19)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1764,41 +1776,13 @@ Item {
     }
   }
 
-  // ポイントのツールがオンの間は、QField の地図のタップ処理(objectName "pointHandler")を止める(v1.18)。
-  // ペンで点を置くタップを QField が「地物を調べる」操作として受け取り、地物の一覧が一瞬開くため
-  // (v1.17 の実機ログ: 置いた直後に state=FeatureList)。ツールをオフにしたら元に戻す。
-  property var qfPointHandler: null
-  property bool qfPointHandlerWas: true
-  onModeChanged: syncPointHandler()
-  function syncPointHandler() {
-    try {
-      if (!qfPointHandler) {
-        var kids = mapCanvas.children;
-        for (var i = 0; i < kids.length; i++) if (kids[i].objectName === "pointHandler") { qfPointHandler = kids[i]; break; }
-        if (!qfPointHandler) { log("pointHandler が見つからない"); return; }
-      }
-      var off = mode === "point";
-      if (off && qfPointHandler.enabled) {
-        qfPointHandlerWas = true;
-        qfPointHandler.enabled = false;
-        log("QField の地図のタップ処理を止めた(ポイント)");
-      } else if (!off && !qfPointHandler.enabled && qfPointHandlerWas) {
-        qfPointHandler.enabled = true;
-        log("QField の地図のタップ処理を戻した");
-      }
-    } catch (e) { log("pointHandler の切り替えで例外: " + e); }
-  }
-  Component.onDestruction: {
-    try { if (qfPointHandler && !qfPointHandler.enabled && qfPointHandlerWas) qfPointHandler.enabled = true; } catch (e) {}
-  }
-
   Component.onCompleted: {
     iface.addItemToPluginsToolbar(menuButton);
     iface.addItemToPluginsToolbar(pointButton);
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.18");
+    log("プラグイン読み込み完了 v1.19");
     detectLanguage();
     initStore();
     loadGlobal();
