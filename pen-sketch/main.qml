@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.20 (デバッグ版)
+// Version: 1.21 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.21 ライン・ポリゴンでペンをタップしたときに開く一覧も閉じる(デバッグ版)
 //   2026-12-10 v1.20 開いた一覧は QField の処理が終わってから閉じ、少し後にもう一度確かめる(空の一覧が残ったため)(デバッグ版)
 //   2026-12-10 v1.19 ポイントを置いたときに開く一覧を、state の変化を受けてその場で閉じる(v1.18 の pointHandler 停止は効かず取り消し)(デバッグ版)
 //   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
@@ -1054,7 +1055,7 @@ Item {
   function closeOpenedList(st) {
     listWatching = false;
     listWatchTimer.stop();
-    log("ポイントを置いたときに開いた一覧を閉じる(state=" + st + ")");
+    log("ペンのタップで開いた一覧を閉じる(state=" + st + ")");
     Qt.callLater(function() {
       resetFeatureForm(featureFormAndModel(), "ポイント配置");
       listRecheckTimer.restart();
@@ -1289,6 +1290,8 @@ Item {
             if (overlay.pointPos && (!finger || overlay.movedMax < 20)) plugin.stampAt(overlay.pointPos);
             else if (finger) plugin.log("指が動いたためポイントを置かない(" + Math.round(overlay.movedMax) + "px)");
           } else if (plugin.mode === "line" || plugin.mode === "polygon") {
+            // ペンでタップしただけのときも、QField が地物の一覧を開くので見張る(v1.21)
+            plugin.watchFeatureList();
             plugin.strokeEnd();
           } else if (plugin.mode === "select") {
             plugin.lassoEnd();
@@ -1652,7 +1655,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.20)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.21)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1798,7 +1801,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.20");
+    log("プラグイン読み込み完了 v1.21");
     detectLanguage();
     initStore();
     loadGlobal();

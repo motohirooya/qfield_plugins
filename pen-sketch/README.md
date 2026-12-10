@@ -97,6 +97,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
+- 2026-12-10 v1.21 Also close the feature list opened by a pen tap with Line / Polygon (debug)
 - 2026-12-10 v1.20 Close the opened feature list after QField finishes, and check again shortly after (debug)
 - 2026-12-10 v1.19 Close the feature list opened by placing a point as soon as it opens (debug)
 - 2026-12-10 v1.17 Close the feature list that opens when placing a point (debug)
