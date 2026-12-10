@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.15 (デバッグ版)
+// Version: 1.16 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,7 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
-//   2026-12-10 v1.15 ツールがオンのとき、ツールバー(プラグインのボタンとその入れ物)の範囲ではペンの操作を描画に回さない(デバッグ版)
+//   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする(デバッグ版)
 //   2026-12-10 v1.13 プラグインのボタン(折りたたみ・ツール)をペンでタップ・長押しできるようにする。
 //                    QField のボタンはペンに反応しないため、ペン用の TapHandler を足す(デバッグ版)
 //   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
@@ -793,50 +793,19 @@ Item {
     log("種別選択: " + (typeItems[i] ? typeItems[i].label : i));
   }
 
-  // ツールバーのボタンの上か(v1.15)。
-  // QField のボタンはペンの操作を受け取らずに下へ通すため、ツールがオンだと下の描画用の層が
-  // 受け取ってしまう(v1.13、v1.14 の実機ログ: ボタンを押すたびにポイントや線が保存された)。
-  // ボタンは地図(mapCanvas)の中には無いので、プラグインのボタンと、それを入れているツールバー
-  // (細長い親)の範囲を、描画用の層から外す。
-  property int uiProbeLogs: 0
-  function rectOf(item) {
-    var p = item.mapToItem(overlay, 0, 0);
-    return { x: p.x, y: p.y, w: item.width, h: item.height };
-  }
-  function uiRects() {
-    var rs = [];
+  // ツールがオンのときに、ペンで押した位置にあるプラグインのボタン(v1.16)。
+  // QField のボタンはペンの操作を受け取らずに下へ通すので、描画用の層が受け取ってしまう
+  // (v1.13〜v1.15 の実機ログ)。containmentMask では外せなかったため、描画用の層で受けたうえで、
+  // ボタンの上なら描かずに、そのボタンのタップ(または長押し)として動かす。
+  function buttonAt(pos) {
     var btns = [menuButton, pointButton, lineButton, polygonButton, selectButton];
-    for (var i = 0; i < btns.length; i++) if (btns[i].visible) rs.push(rectOf(btns[i]));
-    // ツールバーの入れ物: 画面の幅の 1/3 より細い親のうち、いちばん大きいもの
-    var it = menuButton.parent, best = null;
-    for (var d = 0; it && d < 8; d++, it = it.parent) {
-      if (it.width > 0 && it.width < mainWindow.width / 3 && it.height > 0) best = it;
-      else if (it.width >= mainWindow.width / 3) break;
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (!b.visible) continue;
+      var q = b.mapToItem(overlay, 0, 0);
+      if (pos.x >= q.x && pos.x <= q.x + b.width && pos.y >= q.y && pos.y <= q.y + b.height) return b;
     }
-    if (best) rs.push(rectOf(best));
-    return rs;
-  }
-  function overUi(pos) {
-    try {
-      var rs = uiRects(), m = 4;
-      for (var i = 0; i < rs.length; i++) {
-        var r = rs[i];
-        if (pos.x >= r.x - m && pos.x <= r.x + r.w + m && pos.y >= r.y - m && pos.y <= r.y + r.h + m) {
-          if (uiProbeLogs < 20) { uiProbeLogs++; log("ボタンの上なので描かない " + Math.round(pos.x) + "," + Math.round(pos.y)); }
-          return true;
-        }
-      }
-    } catch (e) { log("ボタンの判定で例外: " + e); }
-    return false;
-  }
-  function describeAt(pos) {
-    try {
-      var rs = uiRects(), out = [];
-      for (var i = 0; i < rs.length; i++) out.push(Math.round(rs[i].x) + "," + Math.round(rs[i].y) + " " + Math.round(rs[i].w) + "x" + Math.round(rs[i].h));
-      var it = menuButton.parent, chain = [];
-      for (var d = 0; it && d < 8; d++, it = it.parent) chain.push(String(it).replace(/\(0x[0-9a-f]+.*\)/, "") + " " + Math.round(it.width) + "x" + Math.round(it.height));
-      return "外す範囲: " + out.join(" / ") + " / 親: " + chain.join(" < ");
-    } catch (e) { return "範囲の取得で例外: " + e; }
+    return null;
   }
 
   // ---- 保存 ----
@@ -1120,9 +1089,15 @@ Item {
     z: 1000
     visible: plugin.mode !== ""
     enabled: plugin.mode !== ""
-    // ボタンの上では、この層(と中のハンドラ)が操作を受け取らないようにする(v1.14)
-    containmentMask: QtObject {
-      function contains(point) { return !plugin.overUi(point); }
+    // ペンで押したプラグインのボタン(v1.16)。押している間は描かない
+    property var uiButton: null
+    property bool uiHeld: false
+    Timer {
+      id: uiHoldTimer
+      interval: 700
+      onTriggered: {
+        if (overlay.uiButton) { overlay.uiHeld = true; var b = overlay.uiButton; Qt.callLater(function() { b.pressAndHold(); }); }
+      }
     }
 
     // ---- 1回の操作(押してから離すまで)の状態 ----
@@ -1222,10 +1197,28 @@ Item {
           // 指では押した位置が当てにならないことがあるので、今の位置を基準にする
           overlay.startPos = overlay.validPos(c) ? Qt.point(c.x, c.y) : overlay.pointPos;
           if (overlay.touchCount > 0 && overlay.startPos) overlay.pointPos = overlay.startPos;
-          if (plugin.uiProbeLogs < 3) { plugin.uiProbeLogs++; plugin.log("描き始め " + Math.round(p.x) + "," + Math.round(p.y) + " / " + plugin.describeAt(p)); }
+          // ボタンの上なら描かずに、ボタンの操作として扱う
+          var ub = overlay.touchCount > 0 ? null : plugin.buttonAt(p);
+          if (ub) {
+            overlay.uiButton = ub;
+            overlay.uiHeld = false;
+            uiHoldTimer.restart();
+            plugin.log("ペンでボタンを押した");
+            return;
+          }
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
           else if (plugin.mode === "select") plugin.lassoStart(p);
         } else {
+          if (overlay.uiButton) {
+            uiHoldTimer.stop();
+            var b = overlay.uiButton, held = overlay.uiHeld;
+            overlay.uiButton = null;
+            overlay.uiHeld = false;
+            overlay.pointPos = null;
+            overlay.startPos = null;
+            if (!held) Qt.callLater(function() { b.clicked(); });
+            return;
+          }
           var multi = overlay.gestureMulti, finger = overlay.gestureFinger;
           if (multi) {
             // 2本指の操作だったので何もしない
@@ -1249,7 +1242,7 @@ Item {
       }
       // 注意: canceled は離した後にも届くことがあるので、ここでは「2本指」の印を付けない(v0.12 の不具合)
       onCentroidChanged: {
-        if (!active) return;
+        if (!active || overlay.uiButton) return;
         var p = centroid.position;
         if (overlay.validPos(p)) {
           if (!overlay.pointPos) overlay.pointPos = Qt.point(p.x, p.y);
@@ -1600,7 +1593,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.15)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.16)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1746,7 +1739,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.15");
+    log("プラグイン読み込み完了 v1.16");
     detectLanguage();
     initStore();
     loadGlobal();
