@@ -97,6 +97,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
+- 2026-12-10 v1.20 Close the opened feature list after QField finishes, and check again shortly after (debug)
 - 2026-12-10 v1.19 Close the feature list opened by placing a point as soon as it opens (debug)
 - 2026-12-10 v1.17 Close the feature list that opens when placing a point (debug)
 - 2026-12-10 v1.16 The plugin's buttons (menu and tools) can be tapped and long-pressed with the pen, also while a tool is on (v1.12–v1.15 were debug attempts)

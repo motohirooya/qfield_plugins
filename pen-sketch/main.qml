@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.19 (デバッグ版)
+// Version: 1.20 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.20 開いた一覧は QField の処理が終わってから閉じ、少し後にもう一度確かめる(空の一覧が残ったため)(デバッグ版)
 //   2026-12-10 v1.19 ポイントを置いたときに開く一覧を、state の変化を受けてその場で閉じる(v1.18 の pointHandler 停止は効かず取り消し)(デバッグ版)
 //   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
@@ -1047,11 +1048,26 @@ Item {
     listWatching = true;
     listWatchTimer.restart();
   }
+  // state の変化を受けたその場で閉じると、QField 側の処理が後から開き直して、空の一覧が
+  // 残った(v1.19 の実機ログ: 閉じた後も state=FeatureList count=0)。QField の処理が終わるのを
+  // 待ってから閉じ(Qt.callLater)、まだ開いていれば少し後にもう一度閉じる(v1.20)
   function closeOpenedList(st) {
     listWatching = false;
     listWatchTimer.stop();
     log("ポイントを置いたときに開いた一覧を閉じる(state=" + st + ")");
-    resetFeatureForm(featureFormAndModel(), "ポイント配置");
+    Qt.callLater(function() {
+      resetFeatureForm(featureFormAndModel(), "ポイント配置");
+      listRecheckTimer.restart();
+    });
+  }
+  Timer {
+    id: listRecheckTimer
+    interval: 60
+    onTriggered: {
+      var fm = plugin.featureFormAndModel();
+      var st = plugin.safe(function() { return fm.ff.state; });
+      if (fm.ff && st !== "Hidden") plugin.resetFeatureForm(fm, "ポイント配置・再確認");
+    }
   }
   Connections {
     target: plugin.watchedForm
@@ -1636,7 +1652,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.19)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.20)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1782,7 +1798,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.19");
+    log("プラグイン読み込み完了 v1.20");
     detectLanguage();
     initStore();
     loadGlobal();
