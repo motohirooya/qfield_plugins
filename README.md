@@ -9,17 +9,6 @@ QField plugins by motohirooya
 Draw points, lines and polygons with a pen (or a finger) and save them as features without opening the attribute form. You can also pick a type from a Value Map and select features by drawing a lasso.
 
 - Details: [pen-sketch](pen-sketch/)
-- Install URL:
-
-```
-https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip
-```
-
-## How to install
-
-1. In QField, open Settings → Plugins
-2. Choose "Install plugin from URL" and enter the URL above
-3. Enable the plugin
 
 ## Notes
 

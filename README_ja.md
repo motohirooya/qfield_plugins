@@ -9,17 +9,6 @@ English: [README.md](README.md)
 ペンで描いた点・線・面を、属性フォームなしでそのまま地物として保存します。値マップの種別の選択と、ペンで囲んだ範囲選択もできます。
 
 - 説明: [pen-sketch](pen-sketch/README_ja.md)
-- インストールURL:
-
-```
-https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip
-```
-
-## インストール方法
-
-1. QField の 設定 → プラグイン を開く
-2. 「URLからプラグインをインストール」に上のURLを入れる
-3. プラグインを有効にする
 
 ## その他
 
