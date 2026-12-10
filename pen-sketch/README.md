@@ -97,6 +97,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
+- 2026-12-10 v1.22 When QField is in edit mode, show a message and do not add features (debug)
 - 2026-12-10 v1.21 Close the feature list that QField opens on a pen tap (placing a point, or a tap with Line / Polygon) (v1.17–v1.20 were debug attempts)
 - 2026-12-10 v1.16 The plugin's buttons (menu and tools) can be tapped and long-pressed with the pen, also while a tool is on (v1.12–v1.15 were debug attempts)
 - 2026-12-10 v1.11 The first-run screen shows the same settings as the common settings

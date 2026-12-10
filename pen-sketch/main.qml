@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.21
+// Version: 1.22 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物を追加しない(デバッグ版)
 //   2026-12-10 v1.21 ペンのタップ(ポイントの配置、ライン・ポリゴンでのタップ)で QField が開く地物の一覧を、
 //                    開いたら閉じる(v1.17〜v1.20 はデバッグ版での試行)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
@@ -736,6 +737,9 @@ Item {
     ensureLoaded();
     pendingVertices = [];
     previewCanvas.requestPaint();
+    // 編集モードならオンにするときに知らせる(追加は保存のときに止める)
+    if (mode !== m && m !== "select" && qfEditing() === true)
+      toast(tl("QField が編集モードです。閲覧モードにしてください", "QField is in edit mode. Switch to browse mode"));
     if (mode === m) {
       mode = "";
       syncPalette();
@@ -847,7 +851,49 @@ Item {
   }
 
   // WKT から地物を作って保存する。種別フィールドがあれば値を書き込む。属性フォームは開かない。
+  // QField が編集(デジタイズ)モードか(v1.22)。編集モードでは QField の描画と干渉するので、
+  // 地物を追加しない。判定の手がかりは版で変わりうるので、見つけたものをログに残す。
+  // 戻り値: true(編集モード) / false(閲覧モードなど) / null(判定できない)
+  property string lastEditProbe: ""
+  function qfEditing() {
+    var found = [], result = null;
+    function note(k, v) { found.push(k + "=" + v); }
+    try {
+      var sm = iface.findItemByObjectName("stateMachine");
+      if (sm) { note("stateMachine.state", sm.state); if (sm.state === "digitize") result = true; else if (sm.state) result = (result === true); }
+    } catch (e1) {}
+    try {
+      var db = iface.findItemByObjectName("dashBoard");
+      if (db) {
+        for (var k in db) {
+          if (!/mode|digiti|edit|state/i.test(k)) continue;
+          var v = db[k];
+          var t = typeof v;
+          if (t === "string" || t === "boolean" || t === "number") {
+            note("dashBoard." + k, v);
+            if (v === "digitize") result = true;
+          }
+        }
+      }
+    } catch (e2) {}
+    var names = ["digitizingToolbar", "modeSwitch", "geometryEditorsToolbar"];
+    for (var i = 0; i < names.length; i++) {
+      try {
+        var it = iface.findItemByObjectName(names[i]);
+        if (it) note(names[i] + ".visible", it.visible);
+      } catch (e3) {}
+    }
+    var probe = found.join(", ");
+    if (probe !== lastEditProbe) { lastEditProbe = probe; log("編集モードの手がかり: " + (probe || "なし") + " → " + result); }
+    return result;
+  }
+
   function saveFeature(layer, wkt) {
+    if (qfEditing() === true) {
+      toast(tl("QField が編集モードのため追加しません。閲覧モードにしてください", "Not added: QField is in edit mode. Switch to browse mode"));
+      log("編集モードのため追加しない");
+      return false;
+    }
     var c = cfg[mode];
     var item = (c.field !== "" && selectedIndex >= 0 && selectedIndex < typeItems.length) ? typeItems[selectedIndex] : null;
     log("保存: " + modeLabel(mode) + " " + layer.name + " 種別=" + (item ? item.label + "(" + item.value + ")" : "なし"));
@@ -1653,7 +1699,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.21)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.22)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1799,7 +1845,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.21");
+    log("プラグイン読み込み完了 v1.22");
     detectLanguage();
     initStore();
     loadGlobal();
