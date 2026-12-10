@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.16
+// Version: 1.17 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.17 ポイントを置いたときに開く地物の一覧を閉じる(デバッグ版)
 //   2026-12-10 v1.16 ツールがオンのとき、プラグインのボタンをペンで押すと描かずにボタンの操作(タップ・長押し)にする。
 //                    ツールがオフのときは、ボタンに足したペン用の TapHandler で受ける(v1.13)
 //   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
@@ -885,6 +886,7 @@ Item {
   // ---- ポイント ----
   function stampAt(pos) {
     if (onPalette(pos)) return;
+    watchFeatureList();
     if (cfg.point.field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
       toast(tl("種別が読めていません(長押しで設定)", "Types not loaded (long-press for settings)"));
       return;
@@ -1028,6 +1030,35 @@ Item {
     try { model.clear(); } catch (e3) { log("model.clear 失敗: " + e3); }
     try { ff.state = "Hidden"; } catch (e4) { log("state=Hidden 失敗: " + e4); }
     log("一覧を閉じた後: state=" + safe(function() { return ff.state; }) + " count=" + safe(function() { return model.count; }));
+  }
+
+  // ポイントを置いたとき、QField がそのタップで地物の一覧を開くことがある(v1.17)。
+  // 置く前に一覧が閉じていた場合だけ、少しの間ようすを見て、開いたら閉じる
+  // (自分で開いていた一覧は閉じない)
+  property int listWatchLeft: 0
+  function watchFeatureList() {
+    var fm = featureFormAndModel();
+    var st = safe(function() { return fm.ff.state; });
+    if (!fm.ff || st !== "Hidden") { listWatchLeft = 0; return; }
+    listWatchLeft = 12;   // 100ms × 12 = 約1.2秒
+    listWatchTimer.restart();
+  }
+  Timer {
+    id: listWatchTimer
+    interval: 100
+    repeat: true
+    onTriggered: {
+      var fm = plugin.featureFormAndModel();
+      var st = plugin.safe(function() { return fm.ff.state; });
+      if (fm.ff && st !== "Hidden") {
+        stop();
+        plugin.listWatchLeft = 0;
+        plugin.log("ポイントを置いたときに開いた一覧を閉じる(state=" + st + ")");
+        plugin.resetFeatureForm(fm, "ポイント配置");
+        return;
+      }
+      if (--plugin.listWatchLeft <= 0) stop();
+    }
   }
 
   // ペンで軽く触れたとき: 選択を解除して一覧を閉じる
@@ -1592,7 +1623,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.16)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.17)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1738,7 +1769,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.16");
+    log("プラグイン読み込み完了 v1.17");
     detectLanguage();
     initStore();
     loadGlobal();
