@@ -45,6 +45,7 @@ In QField, go to Settings → Plugins → "Install plugin from URL", enter this 
 
 ## History
 
+- 2026-12-10 v1.10 The menu button shows the closed icon (▼) until the first-run setting is done
 - 2026-12-10 v1.9 Expanding the tool buttons with the menu button turns off the active tool (#15)
 - 2026-12-09 v1.8 Only the menu button is shown until the first-run setting is done
 - 2026-12-09 v1.7 Input method changed to a "Use a pen" checkbox (off by default) (#14)

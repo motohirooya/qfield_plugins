@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.9
+// Version: 1.10
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.10 初回の設定が済むまでは、折りたたみボタンを閉じた絵(▼)にする
 //   2026-12-10 v1.9  折りたたみボタンで展開するとき、選んでいたツールを解除する(#15)
 //   2026-12-09 v1.8  初回の設定が済むまでは折りたたみボタンだけを出す(#14)
 //   2026-12-09 v1.7  入力方法を「ペンを使用する」のチェックボックスに変更(初期値オフ=指でも描ける)(#14)
@@ -1300,7 +1301,8 @@ Item {
     id: menuButton
     // 下側中央に三角の印(三角のみ)。開いているときは「▲」、閉じているときは「▼」。
     // 閉じていてツールがオンなら、そのツールの絵に「▼」
-    iconSource: Qt.resolvedUrl(plugin.expanded ? "icon-menu-open.svg"
+    // 初回の設定が済むまでは、ツールのボタンが無いので閉じた絵(▼)にする
+    iconSource: Qt.resolvedUrl(plugin.expanded && plugin.inputModeSet ? "icon-menu-open.svg"
                                : (plugin.mode === "" ? "icon-menu-closed.svg" : "icon-menu-" + plugin.mode + ".svg"))
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
@@ -1498,7 +1500,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.9)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.10)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1644,7 +1646,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.9");
+    log("プラグイン読み込み完了 v1.10");
     detectLanguage();
     initStore();
     loadGlobal();
