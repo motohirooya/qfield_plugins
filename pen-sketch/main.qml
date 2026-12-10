@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.11
+// Version: 1.12 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-10 v1.12 ツールがオンのとき、地図の上のボタン(右側のツールバーなど)をペンで押せなかったのを修正(デバッグ版)
 //   2026-12-10 v1.11 初回の設定画面にも、共通の設定と同じ項目(種別ボタンに絵を出す)を出す
 //   2026-12-10 v1.10 初回の設定が済むまでは、折りたたみボタンを閉じた絵(▼)にする
 //   2026-12-10 v1.9  折りたたみボタンで展開するとき、選んでいたツールを解除する(#15)
@@ -790,6 +791,32 @@ Item {
     log("種別選択: " + (typeItems[i] ? typeItems[i].label : i));
   }
 
+  // 地図の上にある QField やプラグインのボタンの上か(v1.12)。
+  // ペンの操作を描画が先に受け取ると、ボタンに届かず押せなくなるため、そこでは描かない。
+  // 押した位置の一番上の部品から順にたどり、地図より先にボタン(clicked と pressed を持つ部品)に
+  // 当たれば true。見つからなければ false(今までどおり描く)。
+  property string lastUiHit: ""
+  function overUi(pos) {
+    try {
+      var root = mainWindow.contentItem;
+      var g = overlay.mapToItem(root, pos.x, pos.y);
+      var it = root, x = g.x, y = g.y;
+      for (var depth = 0; depth < 60; depth++) {
+        var c = it.childAt(x, y);
+        if (!c || c === mapCanvas || c === overlay) break;
+        if (c.visible && c.enabled && c.clicked !== undefined && c.pressed !== undefined) {
+          var name = String(c) + (c.objectName ? "(" + c.objectName + ")" : "");
+          if (name !== lastUiHit) { lastUiHit = name; log("ボタンの上なので描かない: " + name); }
+          return true;
+        }
+        var q = it.mapToItem(c, x, y);
+        x = q.x; y = q.y; it = c;
+      }
+    } catch (e) {}
+    lastUiHit = "";
+    return false;
+  }
+
   // ---- 保存 ----
   // 種別ボタンの上か(ボタン操作が下の地図にも届くことがあるため、そこでは描かない)
   function onPalette(pos) {
@@ -1071,6 +1098,10 @@ Item {
     z: 1000
     visible: plugin.mode !== ""
     enabled: plugin.mode !== ""
+    // ボタンの上では、この層(と中のハンドラ)が操作を受け取らないようにする(v1.12)
+    containmentMask: QtObject {
+      function contains(point) { return !plugin.overUi(point); }
+    }
 
     // ---- 1回の操作(押してから離すまで)の状態 ----
     property bool gestureFinger: false   // 指で操作しているか
@@ -1501,7 +1532,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.11)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.12)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1647,7 +1678,7 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.11");
+    log("プラグイン読み込み完了 v1.12");
     detectLanguage();
     initStore();
     loadGlobal();
