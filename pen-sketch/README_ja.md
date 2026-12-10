@@ -4,6 +4,8 @@
 
 Author: motohirooya / License: MIT
 
+iPad / iPhone で動作確認しています。
+
 English: [README.md](README.md)
 
 ## QGISでの準備

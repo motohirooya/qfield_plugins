@@ -4,6 +4,8 @@ A QField app plugin for drawing points, lines and polygons with a pen (or a fing
 
 Author: motohirooya / License: MIT
 
+Tested on iPad and iPhone.
+
 日本語: [README_ja.md](README_ja.md)
 
 ## Preparing in QGIS
