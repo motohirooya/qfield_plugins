@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.22
+// Version: 1.23 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-11 v1.23 編集モードではツールのボタンをグレーにし、オンのツールはオフにする。押すと「編集モードでは使用できません」(#16)(デバッグ版)
 //   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物の追加と範囲選択をしない(判定は stateMachine.state === "digitize")
 //   2026-12-10 v1.21 ペンのタップ(ポイントの配置、ライン・ポリゴンでのタップ)で QField が開く地物の一覧を、
 //                    開いたら閉じる(v1.17〜v1.20 はデバッグ版での試行)
@@ -734,12 +735,14 @@ Item {
       commonDialog.open();
       return;
     }
+    // 編集モードでは使えない(#16)。ボタンはグレーで、押してもオンにしない
+    if (mode !== m && qfEditing() === true) {
+      toast(tl("編集モードでは使用できません", "Not available in edit mode"));
+      return;
+    }
     ensureLoaded();
     pendingVertices = [];
     previewCanvas.requestPaint();
-    // 編集モードならオンにするときに知らせる(追加は保存のときに止める)
-    if (mode !== m && qfEditing() === true)
-      toast(tl("QField が編集モードです。閲覧モードにしてください", "QField is in edit mode. Switch to browse mode"));
     if (mode === m) {
       mode = "";
       syncPalette();
@@ -855,6 +858,36 @@ Item {
   // 地物を追加しない。判定の手がかりは版で変わりうるので、見つけたものをログに残す。
   // 戻り値: true(編集モード) / false(閲覧モードなど) / null(判定できない)
   property string lastEditProbe: ""
+  // QField の編集モード(#16)。stateMachine.state の変化を受けて、ツールのボタンをグレーにし、
+  // オンのツールはオフにする(ペンの操作を受け取って QField の編集の邪魔をしないように)。
+  // 閲覧モードに戻っても、ツールは自動でオンにしない
+  property var qfStateMachine: null
+  property bool qfEditMode: false
+  function attachStateMachine() {
+    if (qfStateMachine) return;
+    try { qfStateMachine = iface.findItemByObjectName("stateMachine"); } catch (e) {}
+    if (qfStateMachine) onQfStateChanged();
+    else log("stateMachine が見つからない(編集モードの表示切り替えなし)");
+  }
+  function onQfStateChanged() {
+    var st = safe(function() { return qfStateMachine.state; });
+    var editing = st === "digitize";
+    if (editing !== qfEditMode)
+      log("QField のモード: " + st + (editing ? " → ツールのボタンをグレーに" : " → ツールのボタンを戻す"));
+    qfEditMode = editing;
+    if (editing && mode !== "") {
+      log(modeLabel(mode) + " オフ(編集モード)");
+      mode = "";
+      pendingVertices = [];
+      previewCanvas.requestPaint();
+      syncPalette();
+    }
+  }
+  Connections {
+    target: plugin.qfStateMachine
+    ignoreUnknownSignals: true
+    function onStateChanged() { plugin.onQfStateChanged(); }
+  }
   function qfEditing() {
     var found = [], result = null;
     function note(k, v) { found.push(k + "=" + v); }
@@ -883,6 +916,7 @@ Item {
         if (it) note(names[i] + ".visible", it.visible);
       } catch (e3) {}
     }
+    if (result !== null) qfEditMode = result;
     var probe = found.join(", ");
     if (probe !== lastEditProbe) { lastEditProbe = probe; log("編集モードの手がかり: " + (probe || "なし") + " → " + result); }
     return result;
@@ -1487,7 +1521,7 @@ Item {
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
     visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-point.svg")
-    iconColor: plugin.mode === "point" ? Theme.mainColor : "white"
+    iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "point" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "point" ? "#ffffff" : Theme.darkGray
     round: true
     onClicked: plugin.toggleMode("point")
@@ -1508,7 +1542,7 @@ Item {
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
     visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-line.svg")
-    iconColor: plugin.mode === "line" ? Theme.mainColor : "white"
+    iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "line" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "line" ? "#ffffff" : Theme.darkGray
     round: true
     onClicked: plugin.toggleMode("line")
@@ -1529,7 +1563,7 @@ Item {
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
     visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-polygon.svg")
-    iconColor: plugin.mode === "polygon" ? Theme.mainColor : "white"
+    iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "polygon" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "polygon" ? "#ffffff" : Theme.darkGray
     round: true
     onClicked: plugin.toggleMode("polygon")
@@ -1550,7 +1584,7 @@ Item {
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
     visible: plugin.expanded && plugin.inputModeSet
     iconSource: Qt.resolvedUrl("icon-select.svg")
-    iconColor: plugin.mode === "select" ? Theme.mainColor : "white"
+    iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "select" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "select" ? "#ffffff" : Theme.darkGray
     round: true
     onClicked: plugin.toggleMode("select")
@@ -1705,7 +1739,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.22)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.23)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1851,7 +1885,8 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
-    log("プラグイン読み込み完了 v1.22");
+    attachStateMachine();
+    log("プラグイン読み込み完了 v1.23");
     detectLanguage();
     initStore();
     loadGlobal();
