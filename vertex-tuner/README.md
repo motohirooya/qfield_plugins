@@ -5,8 +5,6 @@ A QField app plugin that tunes the vertices of the selected lines / polygons. It
 - Insert: a Bezier curve through every original vertex. Unlike the standard smoothing, the vertices stay where they are; points on the curve are added between them.
 - Thin: removes vertices while keeping the shape.
 
-Up to v1.9 it was called Bezier Interpolate.
-
 Author: motohirooya / License: MIT
 
 Tested on iPad.

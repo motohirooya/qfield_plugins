@@ -1,5 +1,5 @@
 // ============================================================
-// 名称: Vertex Tuner (頂点調整)  ※ v1.9 までの名前は Bezier Interpolate (ベジェ内挿)
+// 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
 // Version: 2.0
 // 対象: QField (iOS 最新版、iPad で確認)
