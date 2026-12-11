@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.5
+// Version: 1.6
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -9,14 +9,16 @@
 //   ベジェ曲線(求心 Catmull-Rom を三次ベジェに変換)に置き換える。
 //   QGIS 標準のスムージング(Chaikin)と違い、元の頂点は動かさず、
 //   頂点の間に曲線上の点を足すだけ。丸み(0〜200%)で曲がり方を調整できる。
-//   手書きの線のように頂点が多いときは、先に頂点を間引いてから曲線にできる。
+//   間引きモードでは、手書きの線のように多い頂点を減らす(曲線にはしない)。
+//   間引いてから挿入モードにかけると、少ない頂点を通るなめらかな曲線になる。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      bezier-interpolate.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
 //   3. ツールバーのベジェボタンを押すと画面下にパネルが出て、地図に曲線が
-//      プレビューされる。丸み・間引き・分割数を決めて「実行」(もう一度押すと閉じる)
+//      プレビューされる。上部で「挿入」か「間引き」を選び、値を決めて「実行」
+//      (もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
 //
@@ -35,6 +37,8 @@
 //   2026-12-11 v1.4 プレビューの曲線をマゼンタ(白い縁付き)にした
 //   2026-12-11 v1.5 頂点の間引き(Douglas-Peucker、幅は画面の px)を追加。
 //                    間引いてから曲線にする。スライダーを部品(BigSlider)にした
+//   2026-12-11 v1.6 挿入モードと間引きモードを分けた(パネル上部で切り替え。
+//                    挿入は間引かずに曲線化、間引きは頂点を減らすだけ)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -347,7 +351,13 @@ Item {
     // roundness は % (0〜200)
     // sel はパネルを開いたときの選択(無ければ今の選択を取る)
     // tol は間引きの幅(地図単位、0 = 間引かない)
-    function run(roundness, n, sel, tol) {
+    // 1 本分の処理。挿入: 頂点を通るベジェ曲線にする / 間引き: 頂点を減らすだけ
+    function processWkt(wkt, mode, r, n, tol) {
+        if (mode === "thin") return thinWkt(wkt, tol);
+        return smoothWkt(wkt, r, n);
+    }
+
+    function run(mode, roundness, n, sel, tol) {
         tol = tol || 0;
         var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
@@ -355,7 +365,7 @@ Item {
             return;
         }
         var layer = s.layer;
-        log("実行: 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 件数=" + s.features.length +
+        log("実行: モード=" + mode + " 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 件数=" + s.features.length +
             " layer=" + safe(function () { return layer.name; }) +
             " wkbType=" + safe(function () { return layer.wkbType(); }));
         log("startEditing=" + safe(function () { return layer.startEditing(); }));
@@ -364,12 +374,11 @@ Item {
             var f = s.features[i];
             try {
                 var wkt = geomWkt(f);
-                var th = thinWkt(wkt, tol);
-                var nw = th ? smoothWkt(th, roundness / 100, n) : null;
+                var nw = processWkt(wkt, mode, roundness / 100, n, tol);
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
-                    log("[" + i + "] id=" + safe(function () { return f.id; }) + " 頂点数 " + countVertices(wkt) + " → 間引き " + countVertices(th) + " → " + countVertices(nw));
+                    log("[" + i + "] id=" + safe(function () { return f.id; }) + " 頂点数 " + countVertices(wkt) + " → " + countVertices(nw));
                 } else { skipped++; log("[" + i + "] 書き換え失敗"); }
             } catch (e) { skipped++; log("[" + i + "] 例外: " + e); }
         }
@@ -381,8 +390,8 @@ Item {
         }
         safe(function () { layer.triggerRepaint(); return true; });
         log("結果: 成功 " + done + " / 失敗 " + skipped);
-        mainWindow.displayToast(tl("曲線化 " + done + " 件" + (skipped ? "(失敗 " + skipped + ")" : ""),
-                                   "Smoothed " + done + (skipped ? " (failed " + skipped + ")" : "")));
+        mainWindow.displayToast(tl((mode === "thin" ? "間引き " : "曲線化 ") + done + " 件" + (skipped ? "(失敗 " + skipped + ")" : ""),
+                                   (mode === "thin" ? "Thinned " : "Smoothed ") + done + (skipped ? " (failed " + skipped + ")" : "")));
     }
 
     // ---- 画面 ----------------------------------------------------
@@ -413,6 +422,7 @@ Item {
     property var curvePaths: []        // 曲線
     property var keptPaths: []         // 間引いた後の頂点(曲線が通る点)
     property bool previewOn: false
+    property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き)
     readonly property string previewColor: "#e6007e"   // プレビューの曲線と頂点の色
 
     // WKT から線の点列だけを取り出す(輪・パーツごとに 1 本)
@@ -461,14 +471,15 @@ Item {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
-        var tol = thinTolerance();
+        var thin = toolMode === "thin";
+        var tol = thin ? thinTolerance() : 0;
         var cp = [], kp = [];
         previewSel.features.forEach(function (f) {
-            var th = thinWkt(geomWkt(f), tol);
-            if (!th) return;
-            kp = kp.concat(pathsOfWkt(th));
-            var nw = smoothWkt(th, r, n);
-            if (nw) cp = cp.concat(pathsOfWkt(nw));
+            var nw = processWkt(geomWkt(f), toolMode, r, n, tol);
+            if (!nw) return;
+            cp = cp.concat(pathsOfWkt(nw));
+            // 点は、挿入では元の頂点、間引きでは残る頂点
+            kp = kp.concat(pathsOfWkt(thin ? nw : geomWkt(f)));
         });
         curvePaths = toProject(cp);
         keptPaths = toProject(kp);
@@ -624,8 +635,9 @@ Item {
         padding: 12
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
-            thinSlider.value = getVal("thinPx", 0);
+            thinSlider.value = Math.max(1, getVal("thinPx", 3));
             divSpin.value = getVal("divisions", 8);
+            plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
         }
         onOpened: { if (!startPreview()) close(); }
         onClosed: stopPreview()
@@ -633,12 +645,30 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.5", "Bezier interpolate v1.5") +
+                text: tl("ベジェ内挿 v1.6", "Bezier interpolate v1.6") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
+            // モードの切り替え。選んだモードの項目だけを出す
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 4
+                Button {
+                    Layout.fillWidth: true
+                    text: tl("挿入", "Insert")
+                    highlighted: plugin.toolMode === "insert"
+                    onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); }
+                }
+                Button {
+                    Layout.fillWidth: true
+                    text: tl("間引き", "Thin")
+                    highlighted: plugin.toolMode === "thin"
+                    onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                visible: plugin.toolMode === "insert"
                 Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
                 ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.step(-1) }
                 BigSlider {
@@ -650,29 +680,33 @@ Item {
                 ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.step(1) }
             }
             Label {
+                visible: plugin.toolMode === "insert"
                 text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
                 font.pixelSize: 12; opacity: 0.7
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
             RowLayout {
                 Layout.fillWidth: true
+                visible: plugin.toolMode === "thin"
                 Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
                 ToolButton { text: "−"; font.pixelSize: 22; onClicked: thinSlider.step(-1) }
                 BigSlider {
                     id: thinSlider
                     Layout.fillWidth: true
-                    from: 0; to: 20; stepSize: 1; value: 0
+                    from: 1; to: 20; stepSize: 1; value: 3
                     onValueChanged: plugin.updatePreview()
                 }
                 ToolButton { text: "+"; font.pixelSize: 22; onClicked: thinSlider.step(1) }
             }
             Label {
-                text: tl("0 = 間引かない。線からこの幅(画面上)以内の頂点を省いてから曲線にする",
-                         "0 = off. Vertices within this distance (on screen) of the line are removed before curving")
+                visible: plugin.toolMode === "thin"
+                text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る",
+                         "Removes vertices within this distance (on screen) of the line. The ends are kept")
                 font.pixelSize: 12; opacity: 0.7
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
             RowLayout {
+                visible: plugin.toolMode === "insert"
                 Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
                 SpinBox { id: divSpin; from: 2; to: 32; editable: false; onValueChanged: plugin.updatePreview() }
             }
@@ -688,10 +722,12 @@ Item {
                         setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", divSpin.value);
                         setVal("thinPx", Math.round(thinSlider.value));
+                        setVal("mode", plugin.toolMode === "thin" ? 1 : 0);
                         var sel = plugin.previewSel;
-                        var tol = plugin.thinTolerance();
+                        var mode = plugin.toolMode;
+                        var tol = mode === "thin" ? plugin.thinTolerance() : 0;
                         settingsPanel.close();
-                        run(Math.round(roundSlider.value), divSpin.value, sel, tol);
+                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol);
                     }
                 }
             }
@@ -727,6 +763,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.5");
+        log("読み込み完了 v1.6");
     }
 }

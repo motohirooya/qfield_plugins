@@ -22,11 +22,17 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
    Long-press features to select them (multi-selection; features of one layer only).
 2. **Press the button**
    Press the Bezier button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (original line in gray, curve in magenta). You can move the map while the panel is open. Press the button again to close it.
-3. **Set and run**
+3. **Choose a mode and run**
+   Choose "Insert" or "Thin" at the top of the panel.
+
+   Insert (Bezier curve through the vertices):
    - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
-   - Thin: 0 = off. Vertices within this distance (px on screen) of the line are removed before curving. Useful for hand-drawn lines with many vertices
    - Divisions per segment: how many pieces between two vertices
-   The preview follows the slider. Press "Run" to rewrite and save the selected features.
+
+   Thin (only removes vertices; no curve):
+   - Thin: removes vertices within this distance (1-20 px on screen) of the line. The ends are kept. Useful for hand-drawn lines with many vertices
+
+   Thinning first and then inserting gives a smooth curve through fewer vertices. The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
    Long-press the button, or press "Log" in the panel. Useful for bug reports.
 
@@ -34,6 +40,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v1.6 separate Insert and Thin modes
 - 2026-12-11 v1.5 vertex thinning before curving
 - 2026-12-11 v1.4 preview curve in magenta
 - 2026-12-11 v1.3 easier roundness slider (responds anywhere on the bar, −/+ buttons)
