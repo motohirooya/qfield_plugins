@@ -19,7 +19,9 @@ Nothing special. Make the line / polygon layer (Multi, Z and M are fine) editabl
 
 ## Installation
 
-In QField, open Settings → Plugins → "Install plugin from URL" and enter the URL of the zip.
+In QField, open Settings → Plugins → "Install plugin from URL", enter the URL below and enable the plugin.
+
+`https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/vertex-tuner.zip`
 
 ## Usage
 

@@ -32,7 +32,7 @@ QField で使う前に、QGIS で出力先のレイヤを用意します。
 
 QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
 
-`https://github.com/motohirooya/qfield_plugins/releases/latest/download/pen-sketch.zip`
+`https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/pen-sketch.zip`
 
 ## 使い方
 

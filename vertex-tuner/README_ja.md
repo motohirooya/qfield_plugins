@@ -19,7 +19,9 @@ English: [README.md](README.md)
 
 ## インストール
 
-QField の 設定 → プラグイン →「URLからプラグインをインストール」で、配布用 zip の URL を入れます。
+QField の 設定 → プラグイン →「URLからプラグインをインストール」に次の URL を入れ、有効にします。
+
+`https://raw.githubusercontent.com/motohirooya/qfield_plugins/main/dist/vertex-tuner.zip`
 
 ## 使い方
 
