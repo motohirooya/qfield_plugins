@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.3
+// Version: 2.4
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -49,6 +49,7 @@
 //   2026-12-11 v2.1 アイコンを変更(頂点のある鋭角の線と、なめらかな線)
 //   2026-12-12 v2.2 プレビューを軽くした(WKT をパネルを開いたときに 1 回だけ取る)
 //   2026-12-12 v2.3 パネルのボタンと分割数を自作のボタンにし、ペンで押せるようにした
+//   2026-12-12 v2.4 プレビューを軽くした(文字列を作らずに計算、スライダーの間はまとめて計算、点を四角に)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -259,37 +260,41 @@ Item {
         return out.length >= 4 ? out : pts;
     }
 
-    // ジオメトリ全体の頂点を間引いた WKT を返す。対象外の型なら null
-    function thinWkt(wkt, tol) {
-        var g = parseWkt(wkt);
+    // 解析済みのジオメトリ({ type, dims, body })の各線・各輪に fn(点列, 閉じているか) をかけ、
+    // 新しいジオメトリを返す。対象外の型なら null。元の g は変えない。
+    // プレビューでは WKT の文字列を作らず、これを直接使う(v2.4。文字列の作成と解析が重かった)。
+    function mapRings(g, fn) {
         if (!g) return null;
         function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
-        if (!(tol > 0)) return /^(LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON)$/.test(g.type) ? wkt : null;
-        if (g.type === "LINESTRING") g.body = simplifyPath(g.body, isClosed(g.body), tol);
-        else if (g.type === "MULTILINESTRING") g.body = g.body.map(function (r) { return simplifyPath(r, isClosed(r), tol); });
-        else if (g.type === "POLYGON") g.body = g.body.map(function (r) { return simplifyPath(r, true, tol); });
-        else if (g.type === "MULTIPOLYGON") g.body = g.body.map(function (pl) { return pl.map(function (r) { return simplifyPath(r, true, tol); }); });
+        var body;
+        if (g.type === "LINESTRING") body = fn(g.body, isClosed(g.body));
+        else if (g.type === "MULTILINESTRING") body = g.body.map(function (r) { return fn(r, isClosed(r)); });
+        else if (g.type === "POLYGON") body = g.body.map(function (r) { return fn(r, true); });
+        else if (g.type === "MULTIPOLYGON") body = g.body.map(function (pl) { return pl.map(function (r) { return fn(r, true); }); });
         else return null;
-        return buildWkt(g);
+        return { type: g.type, dims: g.dims, body: body };
+    }
+    function thinGeom(g, tol) { return mapRings(g, function (r, c) { return simplifyPath(r, c, tol); }); }
+    function smoothGeom(g, roundness, n) { return mapRings(g, function (r, c) { return smoothPath(r, c, roundness, n); }); }
+    // 線・輪ごとの点列の一覧
+    function pathsOfGeom(g) {
+        if (!g) return [];
+        if (g.type === "LINESTRING") return [g.body];
+        if (g.type === "MULTILINESTRING" || g.type === "POLYGON") return g.body;
+        if (g.type === "MULTIPOLYGON") { var out = []; g.body.forEach(function (p) { p.forEach(function (r) { out.push(r); }); }); return out; }
+        return [];
+    }
+
+    // ジオメトリ全体の頂点を間引いた WKT を返す。対象外の型なら null
+    function thinWkt(wkt, tol) {
+        var g = thinGeom(parseWkt(wkt), tol);
+        return g ? buildWkt(g) : null;
     }
 
     // ジオメトリ全体を曲線化する。対象外の型なら null
     function smoothWkt(wkt, roundness, n) {
-        var g = parseWkt(wkt);
-        if (!g) return null;
-        function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
-        if (g.type === "LINESTRING") {
-            g.body = smoothPath(g.body, isClosed(g.body), roundness, n);
-        } else if (g.type === "MULTILINESTRING") {
-            g.body = g.body.map(function (r) { return smoothPath(r, isClosed(r), roundness, n); });
-        } else if (g.type === "POLYGON") {
-            g.body = g.body.map(function (r) { return smoothPath(r, true, roundness, n); });
-        } else if (g.type === "MULTIPOLYGON") {
-            g.body = g.body.map(function (poly) { return poly.map(function (r) { return smoothPath(r, true, roundness, n); }); });
-        } else {
-            return null;
-        }
-        return buildWkt(g);
+        var g = smoothGeom(parseWkt(wkt), roundness, n);
+        return g ? buildWkt(g) : null;
     }
 
     function countVertices(wkt) {
@@ -431,7 +436,7 @@ Item {
     property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
     property var curvePaths: []        // 曲線
     property var keptPaths: []         // 変更後の頂点
-    property var previewWkts: []       // 選択した地物の WKT(パネルを開いたときに取る)
+    property var previewGeoms: []      // 選択した地物の解析済みの形(パネルを開いたときに取る)
     property bool previewOn: false
     property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き)
     // プレビューの線と頂点の色。選択中の地物は QField が赤系(選択の色)で強調表示し、
@@ -473,32 +478,37 @@ Item {
         previewSel = s;
         crsDiffers = safe(function () { return s.layer.crs.authid !== mapCanvas.mapSettings.destinationCrs.authid; }) === true;
         if (crsDiffers) log("レイヤCRSとプロジェクトCRSが違う: " + safe(function () { return s.layer.crs.authid; }));
-        // WKT はパネルを開いたときに 1 回だけ取り出しておく(スライダーを動かすたびに取ると重い)
-        previewWkts = s.features.map(function (f) { return geomWkt(f); });
+        // 形はパネルを開いたときに 1 回だけ取り出して解析しておく(スライダーを動かすたびに取ると重い)
+        previewGeoms = s.features.map(function (f) { return parseWkt(geomWkt(f)); });
         var op = [];
-        previewWkts.forEach(function (w) { op = op.concat(pathsOfWkt(w)); });
+        previewGeoms.forEach(function (g) { op = op.concat(pathsOfGeom(g)); });
         origPaths = toProject(op);
         previewOn = true;
         updatePreview();
         return true;
     }
 
+    // スライダーを動かしている間は計算が追いつかないので、まとめて間引いて計算する
     function updatePreview() {
+        if (!previewOn || !previewSel) return;
+        if (!previewTimer.running) previewTimer.start();
+    }
+    Timer { id: previewTimer; interval: 40; repeat: false; onTriggered: plugin.computePreview() }
+
+    function computePreview() {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
         var thin = toolMode === "thin";
         var tol = thin ? thinTolerance() : 0;
-        var cp = [], kp = [];
-        previewWkts.forEach(function (w0) {
-            var nw = processWkt(w0, toolMode, r, n, tol);
-            if (!nw) return;
-            cp = cp.concat(pathsOfWkt(nw));
-            // 点はどちらのモードでも、変更後の頂点(v1.8)
-            kp = kp.concat(pathsOfWkt(nw));
+        var cp = [];
+        previewGeoms.forEach(function (g) {
+            var ng = thin ? thinGeom(g, tol) : smoothGeom(g, r, n);
+            if (ng) cp = cp.concat(pathsOfGeom(ng));
         });
+        // 点はどちらのモードでも、変更後の頂点(v1.8)。線と同じ点列を使う
         curvePaths = toProject(cp);
-        keptPaths = toProject(kp);
+        keptPaths = curvePaths;
         previewCanvas.requestPaint();
         var ms = Date.now() - t0;
         if (ms > 50) log("プレビュー計算 " + ms + "ms");
@@ -532,7 +542,7 @@ Item {
         origPaths = [];
         curvePaths = [];
         keptPaths = [];
-        previewWkts = [];
+        previewGeoms = [];
         previewCanvas.requestPaint();
     }
 
@@ -598,7 +608,7 @@ Item {
                     var r = plugin.keptPaths[i];
                     for (var k = 0; k < r.length; k++) {
                         var p = map(r[k]);
-                        ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 2 * Math.PI); ctx.fill();
+                        ctx.fillRect(p[0] - 2.5, p[1] - 2.5, 5, 5);   // 円より速い四角(v2.4)
                     }
                 }
             }
@@ -714,7 +724,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.3", "Vertex Tuner v2.3") +
+                text: tl("頂点調整 v2.4", "Vertex Tuner v2.4") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -842,6 +852,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.3");
+        log("読み込み完了 v2.4");
     }
 }

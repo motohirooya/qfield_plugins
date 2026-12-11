@@ -45,6 +45,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.4 faster preview
 - 2026-12-12 v2.3 panel buttons work with a pen
 - 2026-12-12 v2.2 lighter preview
 - 2026-12-11 v2.1 new icon (sharp line with vertices over a smooth curve)
