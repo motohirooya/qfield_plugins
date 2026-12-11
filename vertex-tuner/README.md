@@ -1,6 +1,11 @@
-# Bezier Interpolate (QField plugin)
+# Vertex Tuner (QField plugin)
 
-A QField app plugin that replaces the selected lines / polygons with a Bezier curve passing through every original vertex. Unlike the standard smoothing, the vertices stay where they are; points on the curve are added between them.
+A QField app plugin that tunes the vertices of the selected lines / polygons. It has two modes.
+
+- Insert: a Bezier curve through every original vertex. Unlike the standard smoothing, the vertices stay where they are; points on the curve are added between them.
+- Thin: removes vertices while keeping the shape.
+
+Up to v1.9 it was called Bezier Interpolate.
 
 Author: motohirooya / License: MIT
 
@@ -21,7 +26,7 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
 1. **Select features**
    Long-press features to select them (multi-selection; features of one layer only).
 2. **Press the button**
-   Press the Bezier button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (resulting line and vertices in blue; the original line shows in QField's selection color). You can move the map while the panel is open. Press the button again to close it.
+   Press the Vertex Tuner button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (resulting line and vertices in blue; while the panel is open, the original line turns translucent gray). You can move the map while the panel is open. Press the button again to close it.
 3. **Choose a mode and run**
    Choose "Insert" or "Thin" at the top of the panel.
 
@@ -40,6 +45,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v2.0 renamed to Vertex Tuner; translucent gray selection during preview; smaller vertex dots
 - 2026-12-11 v1.9 preview in blue (to stand out from QField's selection color)
 - 2026-12-11 v1.8 preview dots show the resulting vertices in both modes
 - 2026-12-11 v1.7 thinning width 0 is back (to view the original shape)

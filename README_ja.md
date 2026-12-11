@@ -10,11 +10,11 @@ English: [README.md](README.md)
 
 - 説明: [pen-sketch](pen-sketch/README_ja.md)
 
-## Bezier Interpolate
+## Vertex Tuner
 
-選択したライン・ポリゴンを、元の頂点をすべて通るベジェ曲線にします。
+選択したライン・ポリゴンの頂点を調整します。全頂点を通るベジェ曲線で点を挿入するか、頂点を間引くかを、プレビューを見ながら選べます。
 
-- 説明: [bezier-interpolate](bezier-interpolate/README_ja.md)
+- 説明: [vertex-tuner](vertex-tuner/README_ja.md)
 
 ## その他
 

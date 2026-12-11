@@ -10,11 +10,11 @@ Draw points, lines and polygons with a pen (or a finger) and save them as featur
 
 - Details: [pen-sketch](pen-sketch/)
 
-## Bezier Interpolate
+## Vertex Tuner
 
-Smooths the selected lines / polygons with a Bezier curve that passes through every original vertex.
+Tunes the vertices of the selected lines / polygons: insert points along a Bezier curve through every vertex, or thin out vertices, with a live preview.
 
-- Details: [bezier-interpolate](bezier-interpolate/README.md)
+- Details: [vertex-tuner](vertex-tuner/README.md)
 
 ## Notes
 

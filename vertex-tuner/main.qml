@@ -1,11 +1,12 @@
 // ============================================================
-// 名称: Bezier Interpolate (ベジェ内挿)
+// 名称: Vertex Tuner (頂点調整)  ※ v1.9 までの名前は Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.9
+// Version: 2.0
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
-//   QField で選択中のライン・ポリゴンを、すべての頂点を通る
+//   QField で選択中のライン・ポリゴンの頂点を調整する。2 つのモードがある。
+//   挿入: すべての頂点を通る
 //   ベジェ曲線(求心 Catmull-Rom を三次ベジェに変換)に置き換える。
 //   QGIS 標準のスムージング(Chaikin)と違い、元の頂点は動かさず、
 //   頂点の間に曲線上の点を足すだけ。丸み(0〜200%)で曲がり方を調整できる。
@@ -14,9 +15,9 @@
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
-//      bezier-interpolate.zip の URL を入れる
+//      vertex-tuner.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
-//   3. ツールバーのベジェボタンを押すと画面下にパネルが出て、地図に曲線が
+//   3. ツールバーの Vertex Tuner のボタンを押すと画面下にパネルが出て、地図に曲線が
 //      プレビューされる。上部で「挿入」か「間引き」を選び、値を決めて「実行」
 //      (もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
@@ -42,6 +43,9 @@
 //   2026-12-11 v1.7 間引きの幅に 0 を戻した(元の形と頂点を確かめる用。実行しても変わらない)
 //   2026-12-11 v1.8 プレビューの点を、挿入でも変更後の頂点にした(両モードで意味をそろえた)
 //   2026-12-11 v1.9 プレビューを青にした。元の線は QField の選択表示(赤系)で見えるので灰色の線はやめた
+//   2026-12-11 v2.0 名前を Vertex Tuner(頂点調整)に変更(設定は引き継がない)。
+//                    プレビュー中は QField の選択の色を半透明の灰色にし、青い線が見えるようにする。
+//                    頂点の点の白い縁をやめ、小さくした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -81,7 +85,7 @@ Item {
         var line = ts + " " + msg;
         logLines.push(line);
         if (logLines.length > 400) logLines.splice(0, logLines.length - 400);
-        try { iface.logMessage("[Bezier] " + msg); } catch (e) {}
+        try { iface.logMessage("[VertexTuner] " + msg); } catch (e) {}
     }
     function safe(fn) { try { var v = fn(); return v === undefined ? "undefined" : v; } catch (e) { return "n/a(" + e + ")"; } }
 
@@ -89,7 +93,7 @@ Item {
     property var store: null
     function initStore() {
         try {
-            store = Qt.createQmlObject("import QtQuick\nimport QtCore\nSettings { category: \"BezierInterpolate\" }", plugin);
+            store = Qt.createQmlObject("import QtQuick\nimport QtCore\nSettings { category: \"VertexTuner\" }", plugin);
         } catch (e) { store = null; log("Settings 作成失敗: " + e); }
     }
     function getVal(k, def) {
@@ -399,7 +403,7 @@ Item {
 
     // ---- 画面 ----------------------------------------------------
     QfToolButton {
-        id: bezierButton
+        id: tunerButton
         iconSource: Qt.resolvedUrl("icon.svg")
         iconColor: "white"
         bgcolor: Theme.darkGray
@@ -494,6 +498,28 @@ Item {
         if (ms > 50) log("プレビュー計算 " + ms + "ms");
     }
 
+    // QField は選択中の地物を選択の色で、プラグインの描画より上に描くので、
+    // 青いプレビューが下に隠れた(v1.9 の実機画面)。プレビュー中だけ選択の色を
+    // 半透明の灰色にし、閉じたら元に戻す(実機未確認。効いたかはログで見る)。
+    property var savedSelectionColor: null
+    function dimSelection() {
+        try {
+            var ff = iface.findItemByObjectName("featureForm");
+            if (!ff || ff.selectionColor === undefined) { log("selectionColor なし"); return; }
+            savedSelectionColor = ff.selectionColor;
+            ff.selectionColor = "#66808080";
+            log("選択の色 " + savedSelectionColor + " → " + ff.selectionColor);
+        } catch (e) { log("選択の色の変更に失敗: " + e); }
+    }
+    function restoreSelection() {
+        if (savedSelectionColor === null) return;
+        try {
+            var ff = iface.findItemByObjectName("featureForm");
+            if (ff) ff.selectionColor = savedSelectionColor;
+        } catch (e) { log("選択の色の復元に失敗: " + e); }
+        savedSelectionColor = null;
+    }
+
     function stopPreview() {
         previewOn = false;
         previewSel = null;
@@ -559,13 +585,13 @@ Item {
                 draw(plugin.curvePaths, "white", 6);
                 draw(plugin.curvePaths, plugin.previewColor, 3);
                 // 変更後の頂点
+                // 白い縁があると点が詰んだときに線が見えにくかった(v1.9 の実機画面)ので縁なし・小さめ
                 ctx.fillStyle = plugin.previewColor;
-                ctx.strokeStyle = "white"; ctx.lineWidth = 1.5;
                 for (var i = 0; i < plugin.keptPaths.length; i++) {
                     var r = plugin.keptPaths[i];
                     for (var k = 0; k < r.length; k++) {
                         var p = map(r[k]);
-                        ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+                        ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 2 * Math.PI); ctx.fill();
                     }
                 }
             }
@@ -644,13 +670,13 @@ Item {
             divSpin.value = getVal("divisions", 8);
             plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
         }
-        onOpened: { if (!startPreview()) close(); }
-        onClosed: stopPreview()
+        onOpened: { if (!startPreview()) close(); else dimSelection(); }
+        onClosed: { restoreSelection(); stopPreview(); }
         ColumnLayout {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.9", "Bezier interpolate v1.9") +
+                text: tl("頂点調整 v2.0", "Vertex Tuner v2.0") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -767,7 +793,7 @@ Item {
     Component.onCompleted: {
         refreshLang();
         initStore();
-        iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.9");
+        iface.addItemToPluginsToolbar(tunerButton);
+        log("読み込み完了 v2.0");
     }
 }

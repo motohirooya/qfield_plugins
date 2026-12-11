@@ -1,0 +1,7 @@
+[general]
+name=Vertex Tuner
+description="Tune the vertices of selected lines / polygons: insert points along a Bezier curve through every vertex or thin out vertices with a live preview. 選択したライン・ポリゴンの頂点を調整します。全頂点を通るベジェ曲線で点を挿入するか頂点を間引くかをプレビューを見ながら選べます。"
+author=motohirooya
+icon=icon.svg
+version=2.0
+homepage=https://github.com/motohirooya/qfield_plugins
