@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.0
+// Version: 2.1
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -46,6 +46,7 @@
 //   2026-12-11 v2.0 名前を Vertex Tuner(頂点調整)に変更(設定は引き継がない)。
 //                    プレビュー中は QField の選択の色を半透明の灰色にし、青い線が見えるようにする。
 //                    頂点の点の白い縁をやめ、小さくした
+//   2026-12-11 v2.1 アイコンを変更(頂点のある鋭角の線と、なめらかな線)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -676,7 +677,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.0", "Vertex Tuner v2.0") +
+                text: tl("頂点調整 v2.1", "Vertex Tuner v2.1") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -794,6 +795,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.0");
+        log("読み込み完了 v2.1");
     }
 }

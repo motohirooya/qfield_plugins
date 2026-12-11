@@ -45,6 +45,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v2.1 new icon (sharp line with vertices over a smooth curve)
 - 2026-12-11 v2.0 renamed to Vertex Tuner; translucent gray selection during preview; smaller vertex dots
 - 2026-12-11 v1.9 preview in blue (to stand out from QField's selection color)
 - 2026-12-11 v1.8 preview dots show the resulting vertices in both modes
