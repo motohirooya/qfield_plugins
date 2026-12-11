@@ -12,7 +12,7 @@ Draw points, lines and polygons with a pen (or a finger) and save them as featur
 
 ## Bezier Interpolate
 
-Smooths the selected lines / polygons with a Bezier curve that passes through every original vertex (under development).
+Smooths the selected lines / polygons with a Bezier curve that passes through every original vertex.
 
 - Details: [bezier-interpolate](bezier-interpolate/README.md)
 

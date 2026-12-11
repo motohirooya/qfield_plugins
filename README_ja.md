@@ -12,7 +12,7 @@ English: [README.md](README.md)
 
 ## Bezier Interpolate
 
-選択したライン・ポリゴンを、元の頂点をすべて通るベジェ曲線にします(開発中)。
+選択したライン・ポリゴンを、元の頂点をすべて通るベジェ曲線にします。
 
 - 説明: [bezier-interpolate](bezier-interpolate/README_ja.md)
 
