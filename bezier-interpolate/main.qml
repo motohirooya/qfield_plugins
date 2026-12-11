@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.3
+// Version: 1.4
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -29,8 +29,9 @@
 //   2026-12-11 v1.1 張力(0〜1)を丸み(0〜200%、初期値 150%)に変更。
 //                    張力 0 でも角を取るだけに見えたため、より大胆に曲げられるようにした
 //   2026-12-11 v1.2 設定を画面下のパネルにし、地図の上に曲線をプレビューする
-//                    (元の線は灰色、曲線は緑。地図はパネルを出したまま動かせる)
+//                    (元の線は灰色、曲線は色付き。地図はパネルを出したまま動かせる)
 //   2026-12-11 v1.3 丸みのスライダーを触りやすくした(帯のどこでも反応、−/+ ボタン)
+//   2026-12-11 v1.4 プレビューの曲線をマゼンタ(白い縁付き)にした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -350,6 +351,7 @@ Item {
     property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
     property var curvePaths: []        // 曲線
     property bool previewOn: false
+    readonly property string previewColor: "#e6007e"   // プレビューの曲線と頂点の色
 
     // WKT から線の点列だけを取り出す(輪・パーツごとに 1 本)
     function pathsOfWkt(wkt) {
@@ -456,14 +458,17 @@ Item {
                     }
                 }
                 draw(plugin.origPaths, "rgba(128,128,128,0.9)", 1.5);
-                draw(plugin.curvePaths, String(Theme.mainColor), 3);
+                // 曲線は QField の選択の緑と区別できるようマゼンタにし、白い縁で背景から浮かせる(v1.4)
+                draw(plugin.curvePaths, "white", 6);
+                draw(plugin.curvePaths, plugin.previewColor, 3);
                 // 元の頂点(曲線が通る点)
-                ctx.fillStyle = String(Theme.mainColor);
+                ctx.fillStyle = plugin.previewColor;
+                ctx.strokeStyle = "white"; ctx.lineWidth = 1.5;
                 for (var i = 0; i < plugin.origPaths.length; i++) {
                     var r = plugin.origPaths[i];
                     for (var k = 0; k < r.length; k++) {
                         var p = map(r[k]);
-                        ctx.beginPath(); ctx.arc(p[0], p[1], 3.5, 0, 2 * Math.PI); ctx.fill();
+                        ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
                     }
                 }
             }
@@ -499,7 +504,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.3", "Bezier interpolate v1.3") +
+                text: tl("ベジェ内挿 v1.4", "Bezier interpolate v1.4") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -614,6 +619,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.3");
+        log("読み込み完了 v1.4");
     }
 }
