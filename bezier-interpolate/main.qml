@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.6
+// Version: 1.7
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -39,6 +39,7 @@
 //                    間引いてから曲線にする。スライダーを部品(BigSlider)にした
 //   2026-12-11 v1.6 挿入モードと間引きモードを分けた(パネル上部で切り替え。
 //                    挿入は間引かずに曲線化、間引きは頂点を減らすだけ)
+//   2026-12-11 v1.7 間引きの幅に 0 を戻した(元の形と頂点を確かめる用。実行しても変わらない)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -635,7 +636,7 @@ Item {
         padding: 12
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
-            thinSlider.value = Math.max(1, getVal("thinPx", 3));
+            thinSlider.value = getVal("thinPx", 3);
             divSpin.value = getVal("divisions", 8);
             plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
         }
@@ -645,7 +646,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.6", "Bezier interpolate v1.6") +
+                text: tl("ベジェ内挿 v1.7", "Bezier interpolate v1.7") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -693,15 +694,15 @@ Item {
                 BigSlider {
                     id: thinSlider
                     Layout.fillWidth: true
-                    from: 1; to: 20; stepSize: 1; value: 3
+                    from: 0; to: 20; stepSize: 1; value: 3
                     onValueChanged: plugin.updatePreview()
                 }
                 ToolButton { text: "+"; font.pixelSize: 22; onClicked: thinSlider.step(1) }
             }
             Label {
                 visible: plugin.toolMode === "thin"
-                text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る",
-                         "Removes vertices within this distance (on screen) of the line. The ends are kept")
+                text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る。0 = 元の形と頂点を見るだけ",
+                         "Removes vertices within this distance (on screen) of the line. The ends are kept. 0 = just view the original shape and vertices")
                 font.pixelSize: 12; opacity: 0.7
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
@@ -763,6 +764,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.6");
+        log("読み込み完了 v1.7");
     }
 }

@@ -30,7 +30,7 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
    - Divisions per segment: how many pieces between two vertices
 
    Thin (only removes vertices; no curve):
-   - Thin: removes vertices within this distance (1-20 px on screen) of the line. The ends are kept. Useful for hand-drawn lines with many vertices
+   - Thin: removes vertices within this distance (0-20 px on screen) of the line. The ends are kept. 0 shows the original shape and vertices as they are (to check the source). Useful for hand-drawn lines with many vertices
 
    Thinning first and then inserting gives a smooth curve through fewer vertices. The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
@@ -40,6 +40,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v1.7 thinning width 0 is back (to view the original shape)
 - 2026-12-11 v1.6 separate Insert and Thin modes
 - 2026-12-11 v1.5 vertex thinning before curving
 - 2026-12-11 v1.4 preview curve in magenta
