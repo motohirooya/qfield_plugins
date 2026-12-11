@@ -21,18 +21,19 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
 1. **Select features**
    Long-press features to select them (multi-selection; features of one layer only).
 2. **Press the button**
-   Press the Bezier button on the toolbar to open the settings.
+   Press the Bezier button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (original line in gray, curve in green). You can move the map while the panel is open. Press the button again to close it.
 3. **Set and run**
    - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
    - Divisions per segment: how many pieces between two vertices
-   Press "Run" to rewrite and save the selected features.
+   The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
-   Long-press the button, or press "Log" in the settings. Useful for bug reports.
+   Long-press the button, or press "Log" in the panel. Useful for bug reports.
 
 Note: running it twice on the same feature treats the added points as vertices, so the point count grows. QField's undo reverts the change.
 
 ## History
 
+- 2026-12-11 v1.2 settings moved to a bottom panel with a live preview on the map
 - 2026-12-11 v1.1 replaced tension with roundness (0-200%) for bolder curves
 - 2026-12-11 v1.0 first release (based on the v0.1 debug build)
 

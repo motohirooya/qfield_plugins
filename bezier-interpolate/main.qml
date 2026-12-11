@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.1
+// Version: 1.2
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -14,7 +14,8 @@
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      bezier-interpolate.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
-//   3. ツールバーのベジェボタンを押し、丸みと分割数を決めて「実行」
+//   3. ツールバーのベジェボタンを押すと画面下にパネルが出て、地図に曲線が
+//      プレビューされる。丸みと分割数を決めて「実行」(もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
 //
@@ -27,6 +28,8 @@
 //                    (書き換えは FeatureModel の save、選択は複数選択から取る)
 //   2026-12-11 v1.1 張力(0〜1)を丸み(0〜200%、初期値 150%)に変更。
 //                    張力 0 でも角を取るだけに見えたため、より大胆に曲げられるようにした
+//   2026-12-11 v1.2 設定を画面下のパネルにし、地図の上に曲線をプレビューする
+//                    (元の線は灰色、曲線は緑。地図はパネルを出したまま動かせる)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -282,8 +285,9 @@ Item {
     }
 
     // roundness は % (0〜200)
-    function run(roundness, n) {
-        var s = getSelection();
+    // sel はパネルを開いたときの選択(無ければ今の選択を取る)
+    function run(roundness, n, sel) {
+        var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
             mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
             return;
@@ -325,7 +329,7 @@ Item {
         iconColor: "white"
         bgcolor: Theme.darkGray
         round: true
-        onClicked: { refreshLang(); settingsDialog.open(); }
+        onClicked: { refreshLang(); if (settingsPanel.opened) settingsPanel.close(); else settingsPanel.open(); }
         onPressAndHold: logDialog.open()
         // QfToolButton はペンの操作を受けないので、ペン用に TapHandler を足す
         TapHandler {
@@ -337,28 +341,176 @@ Item {
         }
     }
 
-    Dialog {
-        id: settingsDialog
+    // ---- プレビュー ----------------------------------------------
+    // パネルを開いたときの選択を previewSel に持ち、スライダーを動かすたびに
+    // 曲線を計算し直して地図の上の Canvas に描く。保存は「実行」のときだけ。
+    property var mapCanvas: iface.mapCanvas()
+    property var previewSel: null      // { layer, features }
+    property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
+    property var curvePaths: []        // 曲線
+    property bool previewOn: false
+
+    // WKT から線の点列だけを取り出す(輪・パーツごとに 1 本)
+    function pathsOfWkt(wkt) {
+        var g = parseWkt(wkt);
+        if (!g) return [];
+        if (g.type === "LINESTRING") return [g.body];
+        if (g.type === "MULTILINESTRING" || g.type === "POLYGON") return g.body;
+        if (g.type === "MULTIPOLYGON") { var out = []; g.body.forEach(function (p) { p.forEach(function (r) { out.push(r); }); }); return out; }
+        return [];
+    }
+
+    // レイヤCRSとプロジェクトCRSが違うときは点ごとに変換する(実機未確認)
+    property bool crsDiffers: false
+    function toProject(paths) {
+        if (!crsDiffers) return paths;
+        try {
+            var lc = previewSel.layer.crs, pc = mapCanvas.mapSettings.destinationCrs;
+            return paths.map(function (r) {
+                return r.map(function (q) {
+                    var p = GeometryUtils.reprojectPoint(GeometryUtils.point(q[0], q[1]), lc, pc);
+                    return [p.x, p.y];
+                });
+            });
+        } catch (e) { log("プレビューのCRS変換に失敗: " + e); return []; }
+    }
+
+    function startPreview() {
+        var s = getSelection();
+        if (!s || !s.layer || s.features.length === 0) {
+            mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
+            return false;
+        }
+        previewSel = s;
+        crsDiffers = safe(function () { return s.layer.crs.authid !== mapCanvas.mapSettings.destinationCrs.authid; }) === true;
+        if (crsDiffers) log("レイヤCRSとプロジェクトCRSが違う: " + safe(function () { return s.layer.crs.authid; }));
+        var op = [];
+        s.features.forEach(function (f) { op = op.concat(pathsOfWkt(geomWkt(f))); });
+        origPaths = toProject(op);
+        previewOn = true;
+        updatePreview();
+        return true;
+    }
+
+    function updatePreview() {
+        if (!previewOn || !previewSel) return;
+        var t0 = Date.now();
+        var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
+        var cp = [];
+        previewSel.features.forEach(function (f) {
+            var nw = smoothWkt(geomWkt(f), r, n);
+            if (nw) cp = cp.concat(pathsOfWkt(nw));
+        });
+        curvePaths = toProject(cp);
+        previewCanvas.requestPaint();
+        var ms = Date.now() - t0;
+        if (ms > 50) log("プレビュー計算 " + ms + "ms");
+    }
+
+    function stopPreview() {
+        previewOn = false;
+        previewSel = null;
+        origPaths = [];
+        curvePaths = [];
+        previewCanvas.requestPaint();
+    }
+
+    // 地図座標 → 画面座標。画面の左上と右下を screenToCoordinate で地図座標にし、
+    // その間を比例で割り当てる(地図の回転は考えない)。点ごとに API を呼ばないので速い。
+    function screenMapper(w, h) {
+        var ms = mapCanvas.mapSettings;
+        var a = ms.screenToCoordinate(Qt.point(0, 0));
+        var b = ms.screenToCoordinate(Qt.point(w, h));
+        var kx = w / (b.x - a.x), ky = h / (b.y - a.y);
+        return function (q) { return [(q[0] - a.x) * kx, (q[1] - a.y) * ky]; };
+    }
+
+    Item {
+        id: previewLayer
+        parent: plugin.mapCanvas
+        anchors.fill: parent
+        z: 900
+        enabled: false          // 地図の操作はそのまま QField に渡す
+        visible: plugin.previewOn
+        Canvas {
+            id: previewCanvas
+            anchors.fill: parent
+            onPaint: {
+                var ctx = getContext("2d");
+                ctx.reset();
+                if (!plugin.previewOn) return;
+                var map;
+                try { map = plugin.screenMapper(width, height); } catch (e) { plugin.log("座標変換に失敗: " + e); return; }
+                function draw(paths, color, lw) {
+                    ctx.strokeStyle = color; ctx.lineWidth = lw;
+                    ctx.lineJoin = "round"; ctx.lineCap = "round";
+                    for (var i = 0; i < paths.length; i++) {
+                        var r = paths[i];
+                        ctx.beginPath();
+                        for (var k = 0; k < r.length; k++) {
+                            var p = map(r[k]);
+                            if (k === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+                        }
+                        ctx.stroke();
+                    }
+                }
+                draw(plugin.origPaths, "rgba(128,128,128,0.9)", 1.5);
+                draw(plugin.curvePaths, String(Theme.mainColor), 3);
+                // 元の頂点(曲線が通る点)
+                ctx.fillStyle = String(Theme.mainColor);
+                for (var i = 0; i < plugin.origPaths.length; i++) {
+                    var r = plugin.origPaths[i];
+                    for (var k = 0; k < r.length; k++) {
+                        var p = map(r[k]);
+                        ctx.beginPath(); ctx.arc(p[0], p[1], 3.5, 0, 2 * Math.PI); ctx.fill();
+                    }
+                }
+            }
+        }
+    }
+
+    // 地図が動いたら描き直す
+    Connections {
+        target: plugin.mapCanvas ? plugin.mapCanvas.mapSettings : null
+        ignoreUnknownSignals: true
+        function onExtentChanged() { if (plugin.previewOn) previewCanvas.requestPaint(); }
+        function onVisibleExtentChanged() { if (plugin.previewOn) previewCanvas.requestPaint(); }
+    }
+
+    // ---- 設定パネル(画面の下。地図は見えたまま操作できる) ----------
+    Popup {
+        id: settingsPanel
         parent: mainWindow.contentItem
-        modal: true
-        width: Math.min(mainWindow.width - 32, 420)
+        modal: false
+        dim: false
+        closePolicy: Popup.NoAutoClose
+        width: Math.min(mainWindow.width - 16, 480)
         x: (mainWindow.width - width) / 2
-        y: Math.max(16, (mainWindow.height - height) / 3)
-        title: tl("ベジェ内挿 v1.1", "Bezier interpolate v1.1")
+        y: mainWindow.height - height - 16
+        padding: 12
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
             divSpin.value = getVal("divisions", 8);
         }
+        onOpened: { if (!startPreview()) close(); }
+        onClosed: stopPreview()
         ColumnLayout {
-            anchors.fill: parent
-            spacing: 8
+            width: settingsPanel.availableWidth
+            spacing: 6
             Label {
-                text: tl("丸み: ", "Roundness: ") + Math.round(roundSlider.value) + "%"
+                text: tl("ベジェ内挿 v1.2", "Bezier interpolate v1.2") +
+                      (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
+                font.bold: true
             }
-            Slider {
-                id: roundSlider
+            RowLayout {
                 Layout.fillWidth: true
-                from: 0; to: 200; stepSize: 10
+                Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 110 }
+                Slider {
+                    id: roundSlider
+                    Layout.fillWidth: true
+                    from: 0; to: 200; stepSize: 10
+                    onValueChanged: plugin.updatePreview()
+                }
             }
             Label {
                 text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
@@ -367,21 +519,22 @@ Item {
             }
             RowLayout {
                 Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
-                SpinBox { id: divSpin; from: 2; to: 32; editable: false }
+                SpinBox { id: divSpin; from: 2; to: 32; editable: false; onValueChanged: plugin.updatePreview() }
             }
             RowLayout {
                 Layout.fillWidth: true
                 Button { text: tl("ログ", "Log"); onClicked: logDialog.open() }
                 Item { Layout.fillWidth: true }
-                Button { text: tl("キャンセル", "Cancel"); onClicked: settingsDialog.close() }
+                Button { text: tl("キャンセル", "Cancel"); onClicked: settingsPanel.close() }
                 Button {
                     text: tl("実行", "Run")
                     highlighted: true
                     onClicked: {
                         setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", divSpin.value);
-                        settingsDialog.close();
-                        run(Math.round(roundSlider.value), divSpin.value);
+                        var sel = plugin.previewSel;
+                        settingsPanel.close();
+                        run(Math.round(roundSlider.value), divSpin.value, sel);
                     }
                 }
             }
@@ -417,6 +570,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.1");
+        log("読み込み完了 v1.2");
     }
 }
