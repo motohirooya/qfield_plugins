@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.24 (デバッグ版)
+// Version: 1.25 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-12 v1.25 ツールがオンのとき、ほかのプラグインのボタン(Vertex Tuner など)もペンで押せるようにした(デバッグ版)
 //   2026-12-11 v1.24 ライン・ポリゴンに「頂点を置く」描き方。描いている間は 確定・1つ戻る・破棄 のボタンだけにする(#19)(デバッグ版)
 //   2026-12-11 v1.23 編集モードではツールのボタンをグレーにし、オンのツールはオフにする。押すと「編集モードでは使用できません」(#16)
 //   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物の追加と範囲選択をしない(判定は stateMachine.state === "digitize")
@@ -817,11 +818,20 @@ Item {
   // QField のボタンはペンの操作を受け取らずに下へ通すので、描画用の層が受け取ってしまう
   // (v1.13〜v1.15 の実機ログ)。containmentMask では外せなかったため、描画用の層で受けたうえで、
   // ボタンの上なら描かずに、そのボタンのタップ(または長押し)として動かす。
+  // v1.25: 同じプラグインのツールバーに並ぶ、ほかのプラグインのボタン(Vertex Tuner など)も対象にする。
+  // 範囲選択のあとに Vertex Tuner のボタンをペンで押せなかった(ツールがオンのままで、描画用の層が受けていた)。
   function buttonAt(pos) {
     var btns = [menuButton, pointButton, lineButton, polygonButton, selectButton, confirmButton, undoButton, discardButton];
+    try {
+      var kids = menuButton.parent ? menuButton.parent.children : [];
+      for (var k = 0; k < kids.length; k++) {
+        var c = kids[k];
+        if (btns.indexOf(c) < 0 && typeof c.clicked === "function") btns.push(c);
+      }
+    } catch (e) { log("ツールバーのボタン一覧の取得に失敗: " + e); }
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
-      if (!b.visible) continue;
+      if (!b || !b.visible || b.width <= 0) continue;
       var q = b.mapToItem(overlay, 0, 0);
       if (pos.x >= q.x && pos.x <= q.x + b.width && pos.y >= q.y && pos.y <= q.y + b.height) return b;
     }
@@ -1912,7 +1922,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.24)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.25)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -2062,7 +2072,7 @@ Item {
     iface.addItemToPluginsToolbar(undoButton);
     iface.addItemToPluginsToolbar(discardButton);
     attachStateMachine();
-    log("プラグイン読み込み完了 v1.24");
+    log("プラグイン読み込み完了 v1.25");
     detectLanguage();
     initStore();
     loadGlobal();
