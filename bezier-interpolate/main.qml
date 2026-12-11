@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.7
+// Version: 1.8
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -40,6 +40,7 @@
 //   2026-12-11 v1.6 挿入モードと間引きモードを分けた(パネル上部で切り替え。
 //                    挿入は間引かずに曲線化、間引きは頂点を減らすだけ)
 //   2026-12-11 v1.7 間引きの幅に 0 を戻した(元の形と頂点を確かめる用。実行しても変わらない)
+//   2026-12-11 v1.8 プレビューの点を、挿入でも変更後の頂点にした(両モードで意味をそろえた)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -421,7 +422,7 @@ Item {
     property var previewSel: null      // { layer, features }
     property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
     property var curvePaths: []        // 曲線
-    property var keptPaths: []         // 間引いた後の頂点(曲線が通る点)
+    property var keptPaths: []         // 変更後の頂点
     property bool previewOn: false
     property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き)
     readonly property string previewColor: "#e6007e"   // プレビューの曲線と頂点の色
@@ -479,8 +480,8 @@ Item {
             var nw = processWkt(geomWkt(f), toolMode, r, n, tol);
             if (!nw) return;
             cp = cp.concat(pathsOfWkt(nw));
-            // 点は、挿入では元の頂点、間引きでは残る頂点
-            kp = kp.concat(pathsOfWkt(thin ? nw : geomWkt(f)));
+            // 点はどちらのモードでも、変更後の頂点(v1.8)
+            kp = kp.concat(pathsOfWkt(nw));
         });
         curvePaths = toProject(cp);
         keptPaths = toProject(kp);
@@ -554,7 +555,7 @@ Item {
                 // 曲線は QField の選択の緑と区別できるようマゼンタにし、白い縁で背景から浮かせる(v1.4)
                 draw(plugin.curvePaths, "white", 6);
                 draw(plugin.curvePaths, plugin.previewColor, 3);
-                // 曲線が通る頂点(間引いた後)
+                // 変更後の頂点
                 ctx.fillStyle = plugin.previewColor;
                 ctx.strokeStyle = "white"; ctx.lineWidth = 1.5;
                 for (var i = 0; i < plugin.keptPaths.length; i++) {
@@ -646,7 +647,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.7", "Bezier interpolate v1.7") +
+                text: tl("ベジェ内挿 v1.8", "Bezier interpolate v1.8") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -764,6 +765,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.7");
+        log("読み込み完了 v1.8");
     }
 }

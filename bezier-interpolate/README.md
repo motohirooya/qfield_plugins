@@ -21,7 +21,7 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
 1. **Select features**
    Long-press features to select them (multi-selection; features of one layer only).
 2. **Press the button**
-   Press the Bezier button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (original line in gray, curve in magenta). You can move the map while the panel is open. Press the button again to close it.
+   Press the Bezier button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (original line in gray, resulting line and vertices in magenta). You can move the map while the panel is open. Press the button again to close it.
 3. **Choose a mode and run**
    Choose "Insert" or "Thin" at the top of the panel.
 
@@ -40,6 +40,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v1.8 preview dots show the resulting vertices in both modes
 - 2026-12-11 v1.7 thinning width 0 is back (to view the original shape)
 - 2026-12-11 v1.6 separate Insert and Thin modes
 - 2026-12-11 v1.5 vertex thinning before curving
