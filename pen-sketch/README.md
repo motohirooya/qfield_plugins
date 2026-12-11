@@ -99,6 +99,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
+- 2026-12-11 v1.24 "Place vertices" drawing for Line / Polygon, with Confirm / Undo / Discard buttons while drawing (#19) (debug)
 - 2026-12-11 v1.23 In QField's edit mode, the tool buttons turn gray and the active tool is turned off; pressing one shows "Not available in edit mode" (#16)
 - 2026-12-10 v1.22 When QField is in edit mode, show a message and do not add or select features
 - 2026-12-10 v1.21 Close the feature list that QField opens on a pen tap (placing a point, or a tap with Line / Polygon) (v1.17–v1.20 were debug attempts)

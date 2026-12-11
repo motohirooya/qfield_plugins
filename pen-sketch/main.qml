@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.23
+// Version: 1.24 (デバッグ版)
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-11 v1.24 ライン・ポリゴンに「頂点を置く」描き方。描いている間は 確定・1つ戻る・破棄 のボタンだけにする(#19)(デバッグ版)
 //   2026-12-11 v1.23 編集モードではツールのボタンをグレーにし、オンのツールはオフにする。押すと「編集モードでは使用できません」(#16)
 //   2026-12-10 v1.22 QField が編集モードのときは、メッセージを出して地物の追加と範囲選択をしない(判定は stateMachine.state === "digitize")
 //   2026-12-10 v1.21 ペンのタップ(ポイントの配置、ライン・ポリゴンでのタップ)で QField が開く地物の一覧を、
@@ -83,8 +84,9 @@ Item {
   // typeValue: 最後に選んだ種別の値 / items: 種別の一覧 / sel: 選んでいる種別の番号
   property var cfg: ({
     point: { layer: "", field: "", typeValue: "", items: [], sel: -1 },
-    line:  { layer: "", field: "", typeValue: "", items: [], sel: -1 },
-    polygon: { layer: "", field: "", typeValue: "", items: [], sel: -1 },
+    // draw: 描き方 "free"(フリーハンド)/ "vertex"(頂点を置く、#19)
+    line:  { layer: "", field: "", typeValue: "", items: [], sel: -1, draw: "free" },
+    polygon: { layer: "", field: "", typeValue: "", items: [], sel: -1, draw: "free" },
     // 範囲選択: target "output"=最後に使った描画モードの出力先 / "layer"=layer で選んだレイヤ
     select: { target: "output", layer: "", items: [], sel: -1, field: "" }
   })
@@ -116,6 +118,14 @@ Item {
   // ---- 書いている線 ----
   // 各要素: { x, y (プロジェクトCRS), pt (QgsPoint), sx, sy (画面座標) }
   property var pendingVertices: []
+
+  // ---- 頂点を置いて描く(#19) ----
+  // vertexMode: 今のツールが「頂点を置く」のライン/ポリゴンか。vertexCount: 置いた頂点の数
+  // 頂点が1つでもあれば、ツールバーは 確定 / 1つ戻る / 破棄 の3つだけにする(ツールを変えさせない)
+  property bool vertexMode: false
+  property int vertexCount: 0
+  property bool drawingVertices: vertexMode && vertexCount > 0
+  property int vertexMin: mode === "polygon" ? 3 : 2
 
   // ---- デバッグログ ----
   property var logLines: []
@@ -487,6 +497,7 @@ Item {
       storeSet(m, "layer", cfg[m].layer);
       storeSet(m, "field", cfg[m].field);
       storeSet(m, "type", cfg[m].typeValue);
+      if (m !== "point") storeSet(m, "draw", cfg[m].draw);
     }
     try { store.sync(); } catch (e) {}
   }
@@ -502,14 +513,15 @@ Item {
       c.layer = storeGet(ms[i], "layer", "");
       c.field = storeGet(ms[i], "field", "");
       c.typeValue = storeGet(ms[i], "type", "");
+      if (ms[i] !== "point") c.draw = storeGet(ms[i], "draw", "free") === "vertex" ? "vertex" : "free";
       c.items = [];
       c.sel = -1;
     }
     cfg.select.target = storeGet("select", "target", "output");
     cfg.select.layer = storeGet("select", "layer", "");
     log("設定を読み込み(" + pk + "): ポイント=" + (cfg.point.layer || "未選択") + "/" + (cfg.point.field || "種別なし") +
-        " ライン=" + (cfg.line.layer || "未選択") + "/" + (cfg.line.field || "種別なし") +
-        " ポリゴン=" + (cfg.polygon.layer || "未選択") + "/" + (cfg.polygon.field || "種別なし") +
+        " ライン=" + (cfg.line.layer || "未選択") + "/" + (cfg.line.field || "種別なし") + "/" + cfg.line.draw +
+        " ポリゴン=" + (cfg.polygon.layer || "未選択") + "/" + (cfg.polygon.field || "種別なし") + "/" + cfg.polygon.draw +
         " 範囲選択=" + cfg.select.target + "/" + (cfg.select.layer || "-"));
   }
 
@@ -614,6 +626,8 @@ Item {
     var all = typeItems.length > 0;
     for (var i = 0; i < typeItems.length; i++) if (!typeItems[i].icon) { all = false; break; }
     iconOnly = showSymbols && all;
+    var vm = (mode === "line" || mode === "polygon") && cfg[mode].draw === "vertex";
+    if (vm !== vertexMode) { vertexMode = vm; if (!vm) clearVertices(); }
   }
 
   // ---- 種別のシンボルの絵(#6) ----
@@ -719,8 +733,7 @@ Item {
     if (!expanded && mode !== "") {
       log(modeLabel(mode) + " オフ(展開で解除)");
       mode = "";
-      pendingVertices = [];
-      previewCanvas.requestPaint();
+      clearVertices();
       syncPalette();
     }
     setExpanded(!expanded);
@@ -741,8 +754,7 @@ Item {
       return;
     }
     ensureLoaded();
-    pendingVertices = [];
-    previewCanvas.requestPaint();
+    clearVertices();
     if (mode === m) {
       mode = "";
       syncPalette();
@@ -806,7 +818,7 @@ Item {
   // (v1.13〜v1.15 の実機ログ)。containmentMask では外せなかったため、描画用の層で受けたうえで、
   // ボタンの上なら描かずに、そのボタンのタップ(または長押し)として動かす。
   function buttonAt(pos) {
-    var btns = [menuButton, pointButton, lineButton, polygonButton, selectButton];
+    var btns = [menuButton, pointButton, lineButton, polygonButton, selectButton, confirmButton, undoButton, discardButton];
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
       if (!b.visible) continue;
@@ -877,9 +889,12 @@ Item {
     qfEditMode = editing;
     if (editing && mode !== "") {
       log(modeLabel(mode) + " オフ(編集モード)");
+      if (vertexCount > 0) {
+        log("編集モードのため描きかけの頂点 " + vertexCount + " 個を破棄");
+        toast(tl("編集モードのため描きかけを破棄しました", "Unfinished shape discarded: QField switched to edit mode"));
+      }
       mode = "";
-      pendingVertices = [];
-      previewCanvas.requestPaint();
+      clearVertices();
       syncPalette();
     }
   }
@@ -950,13 +965,15 @@ Item {
         log("commitErrors=" + errs);
         try { layer.rollBack(); } catch (e3) {}
         toast(tl("保存に失敗しました", "Failed to save"));
-        return;
+        return false;
       }
       try { layer.triggerRepaint(); } catch (e4) {}
+      return true;
     } catch (e5) {
       log("保存処理で例外: " + e5);
       toast(tl("保存でエラーが起きました", "An error occurred while saving"));
     }
+    return false;
   }
 
   function screenToMap(pos) {
@@ -1020,27 +1037,75 @@ Item {
       if (isPoly && verts.length > 0) toast(tl("ポリゴンには3点以上が必要です", "A polygon needs at least 3 points"));
       return;
     }
+    saveShape(verts);
+  }
+
+  // ライン/ポリゴンを保存する(フリーハンドと頂点を置く描き方で共通)。保存できたら true
+  function saveShape(verts) {
+    var isPoly = mode === "polygon";
     if (cfg[mode].field !== "" && (selectedIndex < 0 || selectedIndex >= typeItems.length)) {
       toast(tl("種別が読めていません(長押しで設定)", "Types not loaded (long-press for settings)"));
-      return;
+      return false;
     }
     if (isPoly) {
-      // 画面座標で判定する(地図の座標系によらず、見たままの形で判定するため)
+      // 今の画面座標で判定する(地図の座標系によらず、見たままの形で判定するため)
       var sv = [];
-      for (var k = 0; k < verts.length; k++) sv.push({ x: verts[k].sx, y: verts[k].sy });
+      for (var k = 0; k < verts.length; k++) { var q = toScreen(verts[k]); sv.push({ x: q.x, y: q.y }); }
       var hit = findSelfIntersection(sv);
       if (hit) {
         log("自己交差あり: 辺 " + hit[0] + " と 辺 " + hit[1] + " (頂点数=" + verts.length + ")");
         toast(tl("自己交差しているため保存しませんでした", "Not saved: the polygon intersects itself"));
-        return;
+        return false;
       }
     }
     var layer = currentLayer();
-    if (!layer) return;
+    if (!layer) return false;
     var t = 0;
     try { t = layer.wkbType(); } catch (e) {}
     var lv = toLayerCrs(verts, layer);
-    saveFeature(layer, isPoly ? buildPolygonWkt(lv, t) : buildLineWkt(lv, t));
+    return saveFeature(layer, isPoly ? buildPolygonWkt(lv, t) : buildLineWkt(lv, t)) === true;
+  }
+
+  // ---- 頂点を置いて描く(#19) ----
+  function clearVertices() {
+    pendingVertices = [];
+    vertexCount = 0;
+    previewCanvas.requestPaint();
+  }
+  // タップした位置に頂点を1つ置く(ペンのタップ、または「指でも描く」の指のタップ)
+  function addVertexTap(pos) {
+    if (!pos || onPalette(pos)) return;
+    // タップを QField が「地物を調べる」操作として受け取り、一覧を開くので見張る
+    watchFeatureList();
+    addVertex(pos, true);
+    vertexCount = pendingVertices.length;
+    log("頂点を置いた: " + vertexCount + " 個目");
+  }
+  function undoVertex() {
+    if (pendingVertices.length === 0) return;
+    pendingVertices.pop();
+    vertexCount = pendingVertices.length;
+    previewCanvas.requestPaint();
+    log("1つ戻る: 残り " + vertexCount + " 個");
+  }
+  function discardVertices() {
+    log("破棄: 頂点 " + vertexCount + " 個");
+    clearVertices();
+  }
+  function commitVertices() {
+    var n = pendingVertices.length;
+    if (n < vertexMin) {
+      toast(mode === "polygon" ? tl("ポリゴンには3点以上が必要です", "A polygon needs at least 3 points")
+                               : tl("ラインには2点以上が必要です", "A line needs at least 2 points"));
+      return;
+    }
+    var verts = pendingVertices.slice();
+    if (saveShape(verts)) {
+      log("確定: 頂点 " + n + " 個");
+      clearVertices();
+    } else {
+      log("確定できなかったので頂点を残す(" + n + " 個)");
+    }
   }
 
   // ---- 範囲選択 ----
@@ -1259,11 +1324,12 @@ Item {
       if (touchCount >= 1) gestureFinger = true;
       if (touchCount >= 2 && !gestureMulti) {
         gestureMulti = true;
-        if (plugin.pendingVertices.length > 0) {
+        // 頂点を置く描き方では、地図を動かしても頂点を残す
+        if (!plugin.vertexMode && plugin.pendingVertices.length > 0) {
           plugin.pendingVertices = [];
           previewCanvas.requestPaint();
+          plugin.log("2本目の指 → 地図操作とみなして描きかけを捨てる");
         }
-        plugin.log("2本目の指 → 地図操作とみなして描きかけを捨てる");
       }
     }
     PointHandler { id: touchProbe1; acceptedDevices: PointerDevice.TouchScreen }
@@ -1275,16 +1341,18 @@ Item {
     // 押した時点で受け取る(地図のタップ=地物の識別に渡さない)。2本指の地図操作には横取りを許す。
     TapHandler {
       id: fingerTap
-      enabled: plugin.mode === "point" && plugin.fingerAllowed
+      enabled: (plugin.mode === "point" || plugin.vertexMode) && plugin.fingerAllowed
       acceptedDevices: PointerDevice.TouchScreen
       gesturePolicy: TapHandler.ReleaseWithinBounds
       onTapped: function(eventPoint) {
         var p = eventPoint.position, pp = eventPoint.pressPosition;
         var moved = Math.sqrt((p.x - pp.x) * (p.x - pp.x) + (p.y - pp.y) * (p.y - pp.y));
         if (overlay.gestureMulti) { plugin.log("2本指の操作だったため置かない"); overlay.gestureMulti = false; return; }
-        if (moved >= 20) { plugin.log("指が動いたためポイントを置かない"); return; }
-        if (overlay.validPos(pp)) plugin.stampAt(pp);
-        else if (overlay.validPos(p)) plugin.stampAt(p);
+        if (moved >= 20) { plugin.log("指が動いたため置かない"); return; }
+        var at = overlay.validPos(pp) ? pp : (overlay.validPos(p) ? p : null);
+        if (!at) return;
+        if (plugin.vertexMode) plugin.addVertexTap(at);
+        else plugin.stampAt(at);
       }
     }
 
@@ -1309,6 +1377,38 @@ Item {
         }
         if (vs.length === 1) { var p0 = plugin.toScreen(vs[0]); ctx.lineTo(p0.x + 0.1, p0.y); }
         var isPolyMode = plugin.mode === "polygon";
+        if (plugin.vertexMode) {
+          // 頂点を置く描き方: 線と頂点の丸。ポリゴンは最後の頂点から始点へ戻る辺を点線で描く
+          ctx.stroke();
+          var pts = [];
+          for (var j = 0; j < vs.length; j++) pts.push(plugin.toScreen(vs[j]));
+          if (isPolyMode && vs.length > 2) {
+            ctx.fillStyle = "rgba(255, 59, 48, 0.12)";
+            ctx.beginPath();
+            for (var f = 0; f < pts.length; f++) { if (f === 0) ctx.moveTo(pts[f].x, pts[f].y); else ctx.lineTo(pts[f].x, pts[f].y); }
+            ctx.closePath();
+            ctx.fill();
+            var a = pts[pts.length - 1], b = pts[0];
+            var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (var d = 0; d < len; d += 12) {
+              var e = Math.min(d + 6, len);
+              ctx.moveTo(a.x + dx * d / len, a.y + dy * d / len);
+              ctx.lineTo(a.x + dx * e / len, a.y + dy * e / len);
+            }
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          for (var k = 0; k < pts.length; k++) {
+            ctx.beginPath();
+            ctx.arc(pts[k].x, pts[k].y, k === pts.length - 1 ? 6 : 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          return;
+        }
         if ((isSel || isPolyMode) && vs.length > 2) {
           ctx.closePath();
           ctx.fillStyle = isSel ? "rgba(0, 122, 255, 0.15)" : "rgba(255, 59, 48, 0.15)";
@@ -1324,7 +1424,8 @@ Item {
       target: null
       dragThreshold: 0
       // ポイントの指はタップ用の仕組み(fingerTap)で受けるので、ここはペンだけ
-      acceptedDevices: (plugin.fingerAllowed && plugin.mode !== "point") ? PointerDevice.AllDevices : PointerDevice.Stylus
+      // 頂点を置く描き方では、指のドラッグは地図の移動に渡す(指のタップは fingerTap で受ける)
+      acceptedDevices: (plugin.fingerAllowed && plugin.mode !== "point" && !plugin.vertexMode) ? PointerDevice.AllDevices : PointerDevice.Stylus
       // 横取りは、指が2本触れているとき(2本指の地図操作)だけ許す。
       // 常に許すと、ペンで描いている途中に QField 側に横取りされて線が切れる(v0.12 の実機ログ)
       grabPermissions: overlay.touchCount >= 2
@@ -1350,6 +1451,7 @@ Item {
             plugin.log("ペンでボタンを押した");
             return;
           }
+          if (plugin.vertexMode) return;   // 頂点はペンを離したときに置く
           if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeStart(p);
           else if (plugin.mode === "select") plugin.lassoStart(p);
         } else {
@@ -1369,6 +1471,10 @@ Item {
             plugin.pendingVertices = [];
             previewCanvas.requestPaint();
             plugin.log("2本指の操作だったため保存しない");
+          } else if (plugin.vertexMode) {
+            // ペンのタップで頂点を置く。引きずったときは何もしない
+            if (overlay.pointPos && overlay.movedMax < 20) plugin.addVertexTap(overlay.pointPos);
+            else plugin.log("ペンが動いたため頂点を置かない(" + Math.round(overlay.movedMax) + "px)");
           } else if (plugin.mode === "point") {
             // 指のときは、ほぼ動かさずに離したときだけ置く(地図を動かす操作と区別する)
             if (overlay.pointPos && (!finger || overlay.movedMax < 20)) plugin.stampAt(overlay.pointPos);
@@ -1396,7 +1502,7 @@ Item {
           var sp = overlay.startPos;
           overlay.movedMax = Math.max(overlay.movedMax, Math.sqrt((p.x - sp.x) * (p.x - sp.x) + (p.y - sp.y) * (p.y - sp.y)));
         }
-        if (overlay.gestureMulti) return;
+        if (overlay.gestureMulti || plugin.vertexMode) return;
         if (plugin.mode === "line" || plugin.mode === "polygon") plugin.strokeMove(p);
         else if (plugin.mode === "select") plugin.lassoMove(p);
       }
@@ -1493,6 +1599,8 @@ Item {
   // 閉じている間も、オンのツールが分かるようにそのツールの絵にして色を付ける
   QfToolButton {
     id: menuButton
+    // 頂点を置いて描いている間は隠す(#19: 確定・1つ戻る・破棄だけにする)
+    visible: !plugin.drawingVertices
     // 下側中央に三角の印(三角のみ)。開いているときは「▲」、閉じているときは「▼」。
     // 閉じていてツールがオンなら、そのツールの絵に「▼」
     // 初回の設定が済むまでは、ツールのボタンが無いので閉じた絵(▼)にする
@@ -1519,7 +1627,7 @@ Item {
   QfToolButton {
     id: pointButton
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
-    visible: plugin.expanded && plugin.inputModeSet
+    visible: plugin.expanded && plugin.inputModeSet && !plugin.drawingVertices
     iconSource: Qt.resolvedUrl("icon-point.svg")
     iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "point" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "point" ? "#ffffff" : Theme.darkGray
@@ -1540,7 +1648,7 @@ Item {
   QfToolButton {
     id: lineButton
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
-    visible: plugin.expanded && plugin.inputModeSet
+    visible: plugin.expanded && plugin.inputModeSet && !plugin.drawingVertices
     iconSource: Qt.resolvedUrl("icon-line.svg")
     iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "line" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "line" ? "#ffffff" : Theme.darkGray
@@ -1561,7 +1669,7 @@ Item {
   QfToolButton {
     id: polygonButton
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
-    visible: plugin.expanded && plugin.inputModeSet
+    visible: plugin.expanded && plugin.inputModeSet && !plugin.drawingVertices
     iconSource: Qt.resolvedUrl("icon-polygon.svg")
     iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "polygon" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "polygon" ? "#ffffff" : Theme.darkGray
@@ -1582,7 +1690,7 @@ Item {
   QfToolButton {
     id: selectButton
     // 初回の設定(ペンを使用するか)が済むまでは、ツールのボタンを出さない
-    visible: plugin.expanded && plugin.inputModeSet
+    visible: plugin.expanded && plugin.inputModeSet && !plugin.drawingVertices
     iconSource: Qt.resolvedUrl("icon-select.svg")
     iconColor: plugin.qfEditMode ? "#808080" : (plugin.mode === "select" ? Theme.mainColor : "white")
     bgcolor: plugin.mode === "select" ? "#ffffff" : Theme.darkGray
@@ -1597,6 +1705,59 @@ Item {
       grabPermissions: PointerHandler.CanTakeOverFromAnything
       onTapped: parent.clicked()
       onLongPressed: parent.pressAndHold()
+    }
+  }
+
+  // ---- 頂点を置いて描いている間のボタン(#19)。頂点が1つでもあれば出す ----
+  QfToolButton {
+    id: confirmButton
+    visible: plugin.drawingVertices
+    iconSource: Qt.resolvedUrl("icon-confirm.svg")
+    // 頂点が足りないあいだはグレー
+    iconColor: plugin.vertexCount >= plugin.vertexMin ? "white" : "#808080"
+    bgcolor: plugin.vertexCount >= plugin.vertexMin ? Theme.mainColor : Theme.darkGray
+    round: true
+    onClicked: plugin.commitVertices()
+    // QField のボタンはペンに反応しないので、ペンのタップを受けて同じ動作にする
+    TapHandler {
+      acceptedDevices: PointerDevice.Stylus
+      gesturePolicy: TapHandler.WithinBounds
+      grabPermissions: PointerHandler.CanTakeOverFromAnything
+      onTapped: parent.clicked()
+    }
+  }
+
+  QfToolButton {
+    id: undoButton
+    visible: plugin.drawingVertices
+    iconSource: Qt.resolvedUrl("icon-undo.svg")
+    iconColor: "white"
+    bgcolor: Theme.darkGray
+    round: true
+    onClicked: plugin.undoVertex()
+    // QField のボタンはペンに反応しないので、ペンのタップを受けて同じ動作にする
+    TapHandler {
+      acceptedDevices: PointerDevice.Stylus
+      gesturePolicy: TapHandler.WithinBounds
+      grabPermissions: PointerHandler.CanTakeOverFromAnything
+      onTapped: parent.clicked()
+    }
+  }
+
+  QfToolButton {
+    id: discardButton
+    visible: plugin.drawingVertices
+    iconSource: Qt.resolvedUrl("icon-discard.svg")
+    iconColor: "white"
+    bgcolor: Theme.darkGray
+    round: true
+    onClicked: plugin.discardVertices()
+    // QField のボタンはペンに反応しないので、ペンのタップを受けて同じ動作にする
+    TapHandler {
+      acceptedDevices: PointerDevice.Stylus
+      gesturePolicy: TapHandler.WithinBounds
+      grabPermissions: PointerHandler.CanTakeOverFromAnything
+      onTapped: parent.clicked()
     }
   }
 
@@ -1659,6 +1820,7 @@ Item {
       var li = layerNames.indexOf(c.layer);
       layerCombo.currentIndex = li >= 0 ? li + 1 : 0;
       refreshFields(layerCombo.currentIndex, c.field);
+      drawCombo.currentIndex = c.draw === "vertex" ? 1 : 0;
     }
 
     onRejected: autoStart = false
@@ -1678,10 +1840,12 @@ Item {
       var c = plugin.cfg[editMode];
       c.layer = layerCombo.currentIndex > 0 ? layerNames[layerCombo.currentIndex - 1] : "";
       c.field = fieldCombo.currentIndex > 0 ? fieldList[fieldCombo.currentIndex - 1] : "";
+      if (editMode !== "point") c.draw = drawCombo.currentIndex === 1 ? "vertex" : "free";
       plugin.log("設定変更(" + plugin.modeLabel(editMode) + "): 出力先=" + (c.layer || "未選択") +
-                 " 種別=" + (c.field || "(種別なし)"));
+                 " 種別=" + (c.field || "(種別なし)") + (editMode !== "point" ? " 描き方=" + c.draw : ""));
       plugin.reloadTypes(editMode);
       plugin.saveCfg(editMode);
+      plugin.syncPalette();   // 描き方の切り替えを反映する
       // 出力先を外したモードが動いていたら止める
       if (c.layer === "" && plugin.mode === editMode) { plugin.mode = ""; plugin.syncPalette(); }
       // OK でそのツールをオンにする(すでにオンなら種別の一覧だけ更新済み)
@@ -1729,6 +1893,15 @@ Item {
       Label { visible: settingsDialog.editMode !== "select"; text: plugin.tl("種別フィールド(値マップ)", "Type field (Value Map)") }
       ComboBox { id: fieldCombo; visible: settingsDialog.editMode !== "select"; Layout.fillWidth: true }
 
+      // 描き方(ライン/ポリゴン、#19)
+      Label { visible: settingsDialog.editMode === "line" || settingsDialog.editMode === "polygon"; text: plugin.tl("描き方", "Drawing") }
+      ComboBox {
+        id: drawCombo
+        visible: settingsDialog.editMode === "line" || settingsDialog.editMode === "polygon"
+        Layout.fillWidth: true
+        model: [plugin.tl("フリーハンド", "Freehand"), plugin.tl("頂点を置く", "Place vertices")]
+      }
+
     }
   }
 
@@ -1739,7 +1912,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.23)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.24)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -1885,8 +2058,11 @@ Item {
     iface.addItemToPluginsToolbar(lineButton);
     iface.addItemToPluginsToolbar(polygonButton);
     iface.addItemToPluginsToolbar(selectButton);
+    iface.addItemToPluginsToolbar(confirmButton);
+    iface.addItemToPluginsToolbar(undoButton);
+    iface.addItemToPluginsToolbar(discardButton);
     attachStateMachine();
-    log("プラグイン読み込み完了 v1.23");
+    log("プラグイン読み込み完了 v1.24");
     detectLanguage();
     initStore();
     loadGlobal();
