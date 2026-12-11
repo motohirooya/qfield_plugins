@@ -33,6 +33,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v1.3 easier roundness slider (responds anywhere on the bar, −/+ buttons)
 - 2026-12-11 v1.2 settings moved to a bottom panel with a live preview on the map
 - 2026-12-11 v1.1 replaced tension with roundness (0-200%) for bolder curves
 - 2026-12-11 v1.0 first release (based on the v0.1 debug build)

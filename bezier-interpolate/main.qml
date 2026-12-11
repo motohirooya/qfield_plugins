@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.2
+// Version: 1.3
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -30,6 +30,7 @@
 //                    張力 0 でも角を取るだけに見えたため、より大胆に曲げられるようにした
 //   2026-12-11 v1.2 設定を画面下のパネルにし、地図の上に曲線をプレビューする
 //                    (元の線は灰色、曲線は緑。地図はパネルを出したまま動かせる)
+//   2026-12-11 v1.3 丸みのスライダーを触りやすくした(帯のどこでも反応、−/+ ボタン)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -498,19 +499,62 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.2", "Bezier interpolate v1.2") +
+                text: tl("ベジェ内挿 v1.3", "Bezier interpolate v1.3") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
             RowLayout {
                 Layout.fillWidth: true
-                Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 110 }
-                Slider {
+                Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
+                ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.value = Math.max(roundSlider.from, roundSlider.value - roundSlider.stepSize) }
+                // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
+                // 高さを取り、帯のどこを触っても・なぞってもその位置の値になる自作のスライダーにした。
+                Item {
                     id: roundSlider
                     Layout.fillWidth: true
-                    from: 0; to: 200; stepSize: 10
+                    Layout.preferredHeight: 44
+                    property real from: 0
+                    property real to: 200
+                    property real stepSize: 10
+                    property real value: 150
+                    readonly property real knob: 14
                     onValueChanged: plugin.updatePreview()
+                    function setFromX(px) {
+                        var r = (px - knob) / Math.max(1, width - 2 * knob);
+                        r = Math.max(0, Math.min(1, r));
+                        value = Math.round((from + r * (to - from)) / stepSize) * stepSize;
+                    }
+                    readonly property real ratio: (value - from) / (to - from)
+                    Rectangle {
+                        x: roundSlider.knob; width: roundSlider.width - 2 * roundSlider.knob
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 6; radius: 3; color: "#9e9e9e"
+                    }
+                    Rectangle {
+                        x: roundSlider.knob; width: (roundSlider.width - 2 * roundSlider.knob) * roundSlider.ratio
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 6; radius: 3; color: Theme.mainColor
+                    }
+                    Rectangle {
+                        width: 2 * roundSlider.knob; height: width; radius: width / 2
+                        x: (roundSlider.width - 2 * roundSlider.knob) * roundSlider.ratio
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "white"; border.color: Theme.mainColor; border.width: 3
+                    }
+                    TapHandler {
+                        acceptedDevices: PointerDevice.AllDevices
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        onTapped: function (ev) { roundSlider.setFromX(ev.position.x); }
+                    }
+                    DragHandler {
+                        target: null
+                        dragThreshold: 0
+                        acceptedDevices: PointerDevice.AllDevices
+                        grabPermissions: PointerHandler.CanTakeOverFromAnything
+                        onCentroidChanged: { if (active) roundSlider.setFromX(centroid.position.x); }
+                    }
                 }
+                ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.value = Math.min(roundSlider.to, roundSlider.value + roundSlider.stepSize) }
             }
             Label {
                 text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
@@ -570,6 +614,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.2");
+        log("読み込み完了 v1.3");
     }
 }
