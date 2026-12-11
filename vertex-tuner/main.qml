@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.4
+// Version: 2.5
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -50,6 +50,7 @@
 //   2026-12-12 v2.2 プレビューを軽くした(WKT をパネルを開いたときに 1 回だけ取る)
 //   2026-12-12 v2.3 パネルのボタンと分割数を自作のボタンにし、ペンで押せるようにした
 //   2026-12-12 v2.4 プレビューを軽くした(文字列を作らずに計算、スライダーの間はまとめて計算、点を四角に)
+//   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -724,7 +725,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.4", "Vertex Tuner v2.4") +
+                text: tl("頂点調整 v2.5", "Vertex Tuner v2.5") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -745,58 +746,65 @@ Item {
                     onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); }
                 }
             }
-            RowLayout {
+            // モードごとの項目。StackLayout は高い方に合わせるので、切り替えてもパネルの大きさが変わらない(v2.5)
+            StackLayout {
                 Layout.fillWidth: true
-                visible: plugin.toolMode === "insert"
-                Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
-                PenButton { text: "−"; flat: true; fontSize: 22; onClicked: roundSlider.step(-1) }
-                BigSlider {
-                    id: roundSlider
-                    Layout.fillWidth: true
-                    from: 0; to: 200; stepSize: 10; value: 150
-                    onValueChanged: plugin.updatePreview()
+                currentIndex: plugin.toolMode === "thin" ? 1 : 0
+                ColumnLayout {
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: roundSlider.step(-1) }
+                        BigSlider {
+                            id: roundSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 200; stepSize: 10; value: 150
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: roundSlider.step(1) }
+                    }
+                    Label {
+                        text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
+                        font.pixelSize: 12; opacity: 0.7
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                    RowLayout {
+                        Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
+                        // 標準の SpinBox もペンで押せなかったので、自作のボタンで作った(v2.3)
+                        RowLayout {
+                            id: divSpin
+                            property int from: 2
+                            property int to: 32
+                            property int value: 8
+                            onValueChanged: plugin.updatePreview()
+                            PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.max(divSpin.from, divSpin.value - 1) }
+                            Label { text: divSpin.value; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
+                            PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.min(divSpin.to, divSpin.value + 1) }
+                        }
+                    }
                 }
-                PenButton { text: "+"; flat: true; fontSize: 22; onClicked: roundSlider.step(1) }
-            }
-            Label {
-                visible: plugin.toolMode === "insert"
-                text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
-                font.pixelSize: 12; opacity: 0.7
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: plugin.toolMode === "thin"
-                Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
-                PenButton { text: "−"; flat: true; fontSize: 22; onClicked: thinSlider.step(-1) }
-                BigSlider {
-                    id: thinSlider
-                    Layout.fillWidth: true
-                    from: 0; to: 20; stepSize: 1; value: 3
-                    onValueChanged: plugin.updatePreview()
-                }
-                PenButton { text: "+"; flat: true; fontSize: 22; onClicked: thinSlider.step(1) }
-            }
-            Label {
-                visible: plugin.toolMode === "thin"
-                text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る。0 = 元の形と頂点を見るだけ",
-                         "Removes vertices within this distance (on screen) of the line. The ends are kept. 0 = just view the original shape and vertices")
-                font.pixelSize: 12; opacity: 0.7
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                visible: plugin.toolMode === "insert"
-                Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
-                // 標準の SpinBox もペンで押せなかったので、自作のボタンで作った(v2.3)
-                RowLayout {
-                    id: divSpin
-                    property int from: 2
-                    property int to: 32
-                    property int value: 8
-                    onValueChanged: plugin.updatePreview()
-                    PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.max(divSpin.from, divSpin.value - 1) }
-                    Label { text: divSpin.value; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
-                    PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.min(divSpin.to, divSpin.value + 1) }
+                ColumnLayout {
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: thinSlider.step(-1) }
+                        BigSlider {
+                            id: thinSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 20; stepSize: 1; value: 3
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: thinSlider.step(1) }
+                    }
+                    Label {
+                        text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る。0 = 元の形と頂点を見るだけ",
+                                 "Removes vertices within this distance (on screen) of the line. The ends are kept. 0 = just view the original shape and vertices")
+                        font.pixelSize: 12; opacity: 0.7
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                    Item { Layout.fillHeight: true }
                 }
             }
             RowLayout {
@@ -852,6 +860,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.4");
+        log("読み込み完了 v2.5");
     }
 }

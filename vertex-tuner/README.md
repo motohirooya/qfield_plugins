@@ -45,6 +45,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.5 same panel size in both modes
 - 2026-12-12 v2.4 faster preview
 - 2026-12-12 v2.3 panel buttons work with a pen
 - 2026-12-12 v2.2 lighter preview
