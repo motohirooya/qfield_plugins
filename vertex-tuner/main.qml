@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.2
+// Version: 2.3
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -47,7 +47,8 @@
 //                    プレビュー中は QField の選択の色を半透明の灰色にし、青い線が見えるようにする。
 //                    頂点の点の白い縁をやめ、小さくした
 //   2026-12-11 v2.1 アイコンを変更(頂点のある鋭角の線と、なめらかな線)
-//   2026-12-12 v2.2 パネルのボタンと分割数をペンで押せるようにした。プレビューを軽くした
+//   2026-12-12 v2.2 プレビューを軽くした(WKT をパネルを開いたときに 1 回だけ取る)
+//   2026-12-12 v2.3 パネルのボタンと分割数を自作のボタンにし、ペンで押せるようにした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -614,13 +615,35 @@ Item {
 
     // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
     // 高さを取り、帯のどこを触っても・なぞってもその位置の値になる自作のスライダー(v1.3)。
-    // パネルのボタン(Button / ToolButton)はペンの操作を受けず、スライダーしか反応しなかった
-    // (v2.1 の実機)。QfToolButton と同じく、ペン用の TapHandler で clicked() を呼ぶ。
-    component PenTap: TapHandler {
-        acceptedDevices: PointerDevice.Stylus
-        gesturePolicy: TapHandler.WithinBounds
-        grabPermissions: PointerHandler.CanTakeOverFromAnything
-        onTapped: parent.clicked()
+    // パネルのボタン。標準の Button / ToolButton はペンで押すと見た目は反応するのに
+    // clicked が来なかった(v2.1、v2.2 で TapHandler を足しても同じ)。ペンで動いた
+    // 自作スライダーと同じく、四角と TapHandler だけで作ったボタンにした(v2.3)。
+    component PenButton: Rectangle {
+        id: pb
+        property string text: ""
+        property bool highlighted: false
+        property bool flat: false
+        property real fontSize: 16
+        signal clicked()
+        implicitHeight: 44
+        implicitWidth: Math.max(flat ? 44 : 72, lbl.implicitWidth + (flat ? 16 : 32))
+        radius: height / 2
+        readonly property color base: flat ? "transparent" : (highlighted ? Theme.mainColor : "#5a5a5a")
+        color: tap.pressed ? (flat ? "#40ffffff" : Qt.darker(base, 1.3)) : base
+        Label {
+            id: lbl
+            anchors.centerIn: parent
+            text: pb.text
+            color: "white"
+            font.pixelSize: pb.fontSize
+        }
+        TapHandler {
+            id: tap
+            acceptedDevices: PointerDevice.AllDevices
+            gesturePolicy: TapHandler.WithinBounds
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onTapped: pb.clicked()
+        }
     }
 
     component BigSlider: Item {
@@ -691,7 +714,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.2", "Vertex Tuner v2.2") +
+                text: tl("頂点調整 v2.3", "Vertex Tuner v2.3") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -699,15 +722,13 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Button {
-                    PenTap {}
+                PenButton {
                     Layout.fillWidth: true
                     text: tl("挿入", "Insert")
                     highlighted: plugin.toolMode === "insert"
                     onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); }
                 }
-                Button {
-                    PenTap {}
+                PenButton {
                     Layout.fillWidth: true
                     text: tl("間引き", "Thin")
                     highlighted: plugin.toolMode === "thin"
@@ -718,14 +739,14 @@ Item {
                 Layout.fillWidth: true
                 visible: plugin.toolMode === "insert"
                 Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
-                ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.step(-1); PenTap {} }
+                PenButton { text: "−"; flat: true; fontSize: 22; onClicked: roundSlider.step(-1) }
                 BigSlider {
                     id: roundSlider
                     Layout.fillWidth: true
                     from: 0; to: 200; stepSize: 10; value: 150
                     onValueChanged: plugin.updatePreview()
                 }
-                ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.step(1); PenTap {} }
+                PenButton { text: "+"; flat: true; fontSize: 22; onClicked: roundSlider.step(1) }
             }
             Label {
                 visible: plugin.toolMode === "insert"
@@ -737,14 +758,14 @@ Item {
                 Layout.fillWidth: true
                 visible: plugin.toolMode === "thin"
                 Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
-                ToolButton { text: "−"; font.pixelSize: 22; onClicked: thinSlider.step(-1); PenTap {} }
+                PenButton { text: "−"; flat: true; fontSize: 22; onClicked: thinSlider.step(-1) }
                 BigSlider {
                     id: thinSlider
                     Layout.fillWidth: true
                     from: 0; to: 20; stepSize: 1; value: 3
                     onValueChanged: plugin.updatePreview()
                 }
-                ToolButton { text: "+"; font.pixelSize: 22; onClicked: thinSlider.step(1); PenTap {} }
+                PenButton { text: "+"; flat: true; fontSize: 22; onClicked: thinSlider.step(1) }
             }
             Label {
                 visible: plugin.toolMode === "thin"
@@ -756,25 +777,24 @@ Item {
             RowLayout {
                 visible: plugin.toolMode === "insert"
                 Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
-                SpinBox {
-                    id: divSpin; from: 2; to: 32; editable: false
+                // 標準の SpinBox もペンで押せなかったので、自作のボタンで作った(v2.3)
+                RowLayout {
+                    id: divSpin
+                    property int from: 2
+                    property int to: 32
+                    property int value: 8
                     onValueChanged: plugin.updatePreview()
-                    // ペンでは −/+ が押せないので、左半分で減らし右半分で増やす
-                    TapHandler {
-                        acceptedDevices: PointerDevice.Stylus
-                        gesturePolicy: TapHandler.WithinBounds
-                        grabPermissions: PointerHandler.CanTakeOverFromAnything
-                        onTapped: function (ev) { if (ev.position.x < divSpin.width / 2) divSpin.decrease(); else divSpin.increase(); }
-                    }
+                    PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.max(divSpin.from, divSpin.value - 1) }
+                    Label { text: divSpin.value; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
+                    PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.min(divSpin.to, divSpin.value + 1) }
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
-                Button { text: tl("ログ", "Log"); onClicked: logDialog.open(); PenTap {} }
+                PenButton { text: tl("ログ", "Log"); onClicked: logDialog.open() }
                 Item { Layout.fillWidth: true }
-                Button { text: tl("キャンセル", "Cancel"); onClicked: settingsPanel.close(); PenTap {} }
-                Button {
-                    PenTap {}
+                PenButton { text: tl("キャンセル", "Cancel"); onClicked: settingsPanel.close() }
+                PenButton {
                     text: tl("実行", "Run")
                     highlighted: true
                     onClicked: {
@@ -810,10 +830,10 @@ Item {
                 TextArea { id: logArea; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; font.pixelSize: 11 }
             }
             RowLayout {
-                Button { text: tl("全てコピー", "Copy all"); onClicked: { logArea.selectAll(); logArea.copy(); mainWindow.displayToast(tl("コピーしました", "Copied")); } PenTap {} }
-                Button { text: tl("消去", "Clear"); onClicked: { logLines = []; logArea.text = ""; } PenTap {} }
+                PenButton { text: tl("全てコピー", "Copy all"); onClicked: { logArea.selectAll(); logArea.copy(); mainWindow.displayToast(tl("コピーしました", "Copied")); } }
+                PenButton { text: tl("消去", "Clear"); onClicked: { logLines = []; logArea.text = ""; } }
                 Item { Layout.fillWidth: true }
-                Button { text: tl("閉じる", "Close"); onClicked: logDialog.close(); PenTap {} }
+                PenButton { text: tl("閉じる", "Close"); onClicked: logDialog.close() }
             }
         }
     }
@@ -822,6 +842,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.2");
+        log("読み込み完了 v2.3");
     }
 }
