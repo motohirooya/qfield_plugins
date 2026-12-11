@@ -3,5 +3,5 @@ name=Bezier Interpolate
 description="Smooth selected lines / polygons with a Bezier curve that passes through every original vertex. 選択したライン・ポリゴンを、元の頂点をすべて通るベジェ曲線にします。"
 author=motohirooya
 icon=icon.svg
-version=1.4
+version=1.5
 homepage=https://github.com/motohirooya/qfield_plugins

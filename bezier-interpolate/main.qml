@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.4
+// Version: 1.5
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -9,13 +9,14 @@
 //   ベジェ曲線(求心 Catmull-Rom を三次ベジェに変換)に置き換える。
 //   QGIS 標準のスムージング(Chaikin)と違い、元の頂点は動かさず、
 //   頂点の間に曲線上の点を足すだけ。丸み(0〜200%)で曲がり方を調整できる。
+//   手書きの線のように頂点が多いときは、先に頂点を間引いてから曲線にできる。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      bezier-interpolate.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
 //   3. ツールバーのベジェボタンを押すと画面下にパネルが出て、地図に曲線が
-//      プレビューされる。丸みと分割数を決めて「実行」(もう一度押すと閉じる)
+//      プレビューされる。丸み・間引き・分割数を決めて「実行」(もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
 //
@@ -32,6 +33,8 @@
 //                    (元の線は灰色、曲線は色付き。地図はパネルを出したまま動かせる)
 //   2026-12-11 v1.3 丸みのスライダーを触りやすくした(帯のどこでも反応、−/+ ボタン)
 //   2026-12-11 v1.4 プレビューの曲線をマゼンタ(白い縁付き)にした
+//   2026-12-11 v1.5 頂点の間引き(Douglas-Peucker、幅は画面の px)を追加。
+//                    間引いてから曲線にする。スライダーを部品(BigSlider)にした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -201,6 +204,61 @@ Item {
         return out;
     }
 
+    // 頂点を間引く(Douglas-Peucker)。tol は地図単位。0 以下なら何もしない。
+    // 始点・終点は必ず残す。閉じた輪は始点から最も遠い点で 2 つに分けて間引き、
+    // 3 点未満になるときは元のまま返す。3 次元目以降(Z/M)は残った頂点の値をそのまま使う。
+    function simplifyPath(pts, closed, tol) {
+        if (!(tol > 0) || pts.length < 3) return pts;
+        function segDist(q, a, b) {
+            var dx = b[0] - a[0], dy = b[1] - a[1];
+            var l2 = dx * dx + dy * dy;
+            var t = l2 > 0 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2 : 0;
+            t = Math.max(0, Math.min(1, t));
+            var ex = a[0] + t * dx - q[0], ey = a[1] + t * dy - q[1];
+            return Math.sqrt(ex * ex + ey * ey);
+        }
+        function dp(arr) {
+            var keep = []; for (var i = 0; i < arr.length; i++) keep.push(false);
+            keep[0] = keep[arr.length - 1] = true;
+            var stack = [[0, arr.length - 1]];
+            while (stack.length) {
+                var se = stack.pop(), s0 = se[0], e0 = se[1], best = -1, bd = tol;
+                for (var k = s0 + 1; k < e0; k++) {
+                    var d = segDist(arr[k], arr[s0], arr[e0]);
+                    if (d > bd) { bd = d; best = k; }
+                }
+                if (best >= 0) { keep[best] = true; stack.push([s0, best]); stack.push([best, e0]); }
+            }
+            return arr.filter(function (q, i) { return keep[i]; });
+        }
+        if (!closed) return dp(pts);
+        var ring = pts.slice(0, pts.length - 1);
+        if (ring.length < 4) return pts;
+        var far = 1, fd = -1;
+        for (var i = 1; i < ring.length; i++) {
+            var dx = ring[i][0] - ring[0][0], dy = ring[i][1] - ring[0][1], d = dx * dx + dy * dy;
+            if (d > fd) { fd = d; far = i; }
+        }
+        var a = dp(ring.slice(0, far + 1));
+        var b = dp(ring.slice(far).concat([ring[0]]));
+        var out = a.concat(b.slice(1));          // 最後は始点に戻る
+        return out.length >= 4 ? out : pts;
+    }
+
+    // ジオメトリ全体の頂点を間引いた WKT を返す。対象外の型なら null
+    function thinWkt(wkt, tol) {
+        var g = parseWkt(wkt);
+        if (!g) return null;
+        function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
+        if (!(tol > 0)) return /^(LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON)$/.test(g.type) ? wkt : null;
+        if (g.type === "LINESTRING") g.body = simplifyPath(g.body, isClosed(g.body), tol);
+        else if (g.type === "MULTILINESTRING") g.body = g.body.map(function (r) { return simplifyPath(r, isClosed(r), tol); });
+        else if (g.type === "POLYGON") g.body = g.body.map(function (r) { return simplifyPath(r, true, tol); });
+        else if (g.type === "MULTIPOLYGON") g.body = g.body.map(function (pl) { return pl.map(function (r) { return simplifyPath(r, true, tol); }); });
+        else return null;
+        return buildWkt(g);
+    }
+
     // ジオメトリ全体を曲線化する。対象外の型なら null
     function smoothWkt(wkt, roundness, n) {
         var g = parseWkt(wkt);
@@ -288,14 +346,16 @@ Item {
 
     // roundness は % (0〜200)
     // sel はパネルを開いたときの選択(無ければ今の選択を取る)
-    function run(roundness, n, sel) {
+    // tol は間引きの幅(地図単位、0 = 間引かない)
+    function run(roundness, n, sel, tol) {
+        tol = tol || 0;
         var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
             mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
             return;
         }
         var layer = s.layer;
-        log("実行: 丸み=" + roundness + "% 分割=" + n + " 件数=" + s.features.length +
+        log("実行: 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 件数=" + s.features.length +
             " layer=" + safe(function () { return layer.name; }) +
             " wkbType=" + safe(function () { return layer.wkbType(); }));
         log("startEditing=" + safe(function () { return layer.startEditing(); }));
@@ -304,11 +364,12 @@ Item {
             var f = s.features[i];
             try {
                 var wkt = geomWkt(f);
-                var nw = smoothWkt(wkt, roundness / 100, n);
+                var th = thinWkt(wkt, tol);
+                var nw = th ? smoothWkt(th, roundness / 100, n) : null;
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
-                    log("[" + i + "] id=" + safe(function () { return f.id; }) + " 頂点数 " + countVertices(wkt) + " → " + countVertices(nw));
+                    log("[" + i + "] id=" + safe(function () { return f.id; }) + " 頂点数 " + countVertices(wkt) + " → 間引き " + countVertices(th) + " → " + countVertices(nw));
                 } else { skipped++; log("[" + i + "] 書き換え失敗"); }
             } catch (e) { skipped++; log("[" + i + "] 例外: " + e); }
         }
@@ -350,6 +411,7 @@ Item {
     property var previewSel: null      // { layer, features }
     property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
     property var curvePaths: []        // 曲線
+    property var keptPaths: []         // 間引いた後の頂点(曲線が通る点)
     property bool previewOn: false
     readonly property string previewColor: "#e6007e"   // プレビューの曲線と頂点の色
 
@@ -399,12 +461,17 @@ Item {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
-        var cp = [];
+        var tol = thinTolerance();
+        var cp = [], kp = [];
         previewSel.features.forEach(function (f) {
-            var nw = smoothWkt(geomWkt(f), r, n);
+            var th = thinWkt(geomWkt(f), tol);
+            if (!th) return;
+            kp = kp.concat(pathsOfWkt(th));
+            var nw = smoothWkt(th, r, n);
             if (nw) cp = cp.concat(pathsOfWkt(nw));
         });
         curvePaths = toProject(cp);
+        keptPaths = toProject(kp);
         previewCanvas.requestPaint();
         var ms = Date.now() - t0;
         if (ms > 50) log("プレビュー計算 " + ms + "ms");
@@ -415,6 +482,7 @@ Item {
         previewSel = null;
         origPaths = [];
         curvePaths = [];
+        keptPaths = [];
         previewCanvas.requestPaint();
     }
 
@@ -426,6 +494,19 @@ Item {
         var b = ms.screenToCoordinate(Qt.point(w, h));
         var kx = w / (b.x - a.x), ky = h / (b.y - a.y);
         return function (q) { return [(q[0] - a.x) * kx, (q[1] - a.y) * ky]; };
+    }
+
+    // 間引きの幅(画面の px)を、今の縮尺での地図単位に直す。
+    // レイヤCRSとプロジェクトCRSが違うときは単位が合わないことがある(未対応)。
+    function thinTolerance() {
+        var px = Math.round(thinSlider.value);
+        if (px <= 0) return 0;
+        try {
+            var w = mapCanvas.width > 0 ? mapCanvas.width : 100;
+            var ms = mapCanvas.mapSettings;
+            var a = ms.screenToCoordinate(Qt.point(0, 0)), b = ms.screenToCoordinate(Qt.point(w, 0));
+            return px * Math.abs(b.x - a.x) / w;
+        } catch (e) { log("間引き幅の計算に失敗: " + e); return 0; }
     }
 
     Item {
@@ -461,11 +542,11 @@ Item {
                 // 曲線は QField の選択の緑と区別できるようマゼンタにし、白い縁で背景から浮かせる(v1.4)
                 draw(plugin.curvePaths, "white", 6);
                 draw(plugin.curvePaths, plugin.previewColor, 3);
-                // 元の頂点(曲線が通る点)
+                // 曲線が通る頂点(間引いた後)
                 ctx.fillStyle = plugin.previewColor;
                 ctx.strokeStyle = "white"; ctx.lineWidth = 1.5;
-                for (var i = 0; i < plugin.origPaths.length; i++) {
-                    var r = plugin.origPaths[i];
+                for (var i = 0; i < plugin.keptPaths.length; i++) {
+                    var r = plugin.keptPaths[i];
                     for (var k = 0; k < r.length; k++) {
                         var p = map(r[k]);
                         ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
@@ -483,6 +564,53 @@ Item {
         function onVisibleExtentChanged() { if (plugin.previewOn) previewCanvas.requestPaint(); }
     }
 
+    // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
+    // 高さを取り、帯のどこを触っても・なぞってもその位置の値になる自作のスライダー(v1.3)。
+    component BigSlider: Item {
+        id: bs
+        Layout.preferredHeight: 44
+        property real from: 0
+        property real to: 100
+        property real stepSize: 1
+        property real value: 0
+        readonly property real knob: 14
+        readonly property real ratio: (value - from) / (to - from)
+        function setFromX(px) {
+            var r = (px - knob) / Math.max(1, width - 2 * knob);
+            r = Math.max(0, Math.min(1, r));
+            value = Math.round((from + r * (to - from)) / stepSize) * stepSize;
+        }
+        function step(dir) { value = Math.max(from, Math.min(to, value + dir * stepSize)); }
+        Rectangle {
+            x: bs.knob; width: bs.width - 2 * bs.knob
+            anchors.verticalCenter: parent.verticalCenter
+            height: 6; radius: 3; color: "#9e9e9e"
+        }
+        Rectangle {
+            x: bs.knob; width: (bs.width - 2 * bs.knob) * bs.ratio
+            anchors.verticalCenter: parent.verticalCenter
+            height: 6; radius: 3; color: Theme.mainColor
+        }
+        Rectangle {
+            width: 2 * bs.knob; height: width; radius: width / 2
+            x: (bs.width - 2 * bs.knob) * bs.ratio
+            anchors.verticalCenter: parent.verticalCenter
+            color: "white"; border.color: Theme.mainColor; border.width: 3
+        }
+        TapHandler {
+            acceptedDevices: PointerDevice.AllDevices
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onTapped: function (ev) { bs.setFromX(ev.position.x); }
+        }
+        DragHandler {
+            target: null
+            dragThreshold: 0
+            acceptedDevices: PointerDevice.AllDevices
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onCentroidChanged: { if (active) bs.setFromX(centroid.position.x); }
+        }
+    }
+
     // ---- 設定パネル(画面の下。地図は見えたまま操作できる) ----------
     Popup {
         id: settingsPanel
@@ -496,6 +624,7 @@ Item {
         padding: 12
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
+            thinSlider.value = getVal("thinPx", 0);
             divSpin.value = getVal("divisions", 8);
         }
         onOpened: { if (!startPreview()) close(); }
@@ -504,65 +633,42 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("ベジェ内挿 v1.4", "Bezier interpolate v1.4") +
+                text: tl("ベジェ内挿 v1.5", "Bezier interpolate v1.5") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
             RowLayout {
                 Layout.fillWidth: true
                 Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
-                ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.value = Math.max(roundSlider.from, roundSlider.value - roundSlider.stepSize) }
-                // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
-                // 高さを取り、帯のどこを触っても・なぞってもその位置の値になる自作のスライダーにした。
-                Item {
+                ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.step(-1) }
+                BigSlider {
                     id: roundSlider
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 44
-                    property real from: 0
-                    property real to: 200
-                    property real stepSize: 10
-                    property real value: 150
-                    readonly property real knob: 14
+                    from: 0; to: 200; stepSize: 10; value: 150
                     onValueChanged: plugin.updatePreview()
-                    function setFromX(px) {
-                        var r = (px - knob) / Math.max(1, width - 2 * knob);
-                        r = Math.max(0, Math.min(1, r));
-                        value = Math.round((from + r * (to - from)) / stepSize) * stepSize;
-                    }
-                    readonly property real ratio: (value - from) / (to - from)
-                    Rectangle {
-                        x: roundSlider.knob; width: roundSlider.width - 2 * roundSlider.knob
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 6; radius: 3; color: "#9e9e9e"
-                    }
-                    Rectangle {
-                        x: roundSlider.knob; width: (roundSlider.width - 2 * roundSlider.knob) * roundSlider.ratio
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 6; radius: 3; color: Theme.mainColor
-                    }
-                    Rectangle {
-                        width: 2 * roundSlider.knob; height: width; radius: width / 2
-                        x: (roundSlider.width - 2 * roundSlider.knob) * roundSlider.ratio
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: "white"; border.color: Theme.mainColor; border.width: 3
-                    }
-                    TapHandler {
-                        acceptedDevices: PointerDevice.AllDevices
-                        grabPermissions: PointerHandler.CanTakeOverFromAnything
-                        onTapped: function (ev) { roundSlider.setFromX(ev.position.x); }
-                    }
-                    DragHandler {
-                        target: null
-                        dragThreshold: 0
-                        acceptedDevices: PointerDevice.AllDevices
-                        grabPermissions: PointerHandler.CanTakeOverFromAnything
-                        onCentroidChanged: { if (active) roundSlider.setFromX(centroid.position.x); }
-                    }
                 }
-                ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.value = Math.min(roundSlider.to, roundSlider.value + roundSlider.stepSize) }
+                ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.step(1) }
             }
             Label {
                 text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
+                font.pixelSize: 12; opacity: 0.7
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
+                ToolButton { text: "−"; font.pixelSize: 22; onClicked: thinSlider.step(-1) }
+                BigSlider {
+                    id: thinSlider
+                    Layout.fillWidth: true
+                    from: 0; to: 20; stepSize: 1; value: 0
+                    onValueChanged: plugin.updatePreview()
+                }
+                ToolButton { text: "+"; font.pixelSize: 22; onClicked: thinSlider.step(1) }
+            }
+            Label {
+                text: tl("0 = 間引かない。線からこの幅(画面上)以内の頂点を省いてから曲線にする",
+                         "0 = off. Vertices within this distance (on screen) of the line are removed before curving")
                 font.pixelSize: 12; opacity: 0.7
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
@@ -581,9 +687,11 @@ Item {
                     onClicked: {
                         setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", divSpin.value);
+                        setVal("thinPx", Math.round(thinSlider.value));
                         var sel = plugin.previewSel;
+                        var tol = plugin.thinTolerance();
                         settingsPanel.close();
-                        run(Math.round(roundSlider.value), divSpin.value, sel);
+                        run(Math.round(roundSlider.value), divSpin.value, sel, tol);
                     }
                 }
             }
@@ -619,6 +727,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.4");
+        log("読み込み完了 v1.5");
     }
 }
