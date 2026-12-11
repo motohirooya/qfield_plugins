@@ -10,6 +10,12 @@ English: [README.md](README.md)
 
 - 説明: [pen-sketch](pen-sketch/README_ja.md)
 
+## Bezier Interpolate
+
+選択したライン・ポリゴンを、元の頂点をすべて通るベジェ曲線にします(開発中)。
+
+- 説明: [bezier-interpolate](bezier-interpolate/README_ja.md)
+
 ## その他
 
 - 今後の予定: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
