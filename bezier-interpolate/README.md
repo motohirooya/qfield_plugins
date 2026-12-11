@@ -23,7 +23,7 @@ In QField, open Settings → Plugins → "Install plugin from URL" and enter the
 2. **Press the button**
    Press the Bezier button on the toolbar to open the settings.
 3. **Set and run**
-   - Tension: 0 = smooth, 1 = keep the original polyline
+   - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
    - Divisions per segment: how many pieces between two vertices
    Press "Run" to rewrite and save the selected features.
 4. **Log**
@@ -33,6 +33,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-11 v1.1 replaced tension with roundness (0-200%) for bolder curves
 - 2026-12-11 v1.0 first release (based on the v0.1 debug build)
 
 ## License

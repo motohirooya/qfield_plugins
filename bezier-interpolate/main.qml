@@ -1,20 +1,20 @@
 // ============================================================
 // 名称: Bezier Interpolate (ベジェ内挿)
 // Author: motohirooya
-// Version: 1.0
+// Version: 1.1
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
 //   QField で選択中のライン・ポリゴンを、すべての頂点を通る
 //   ベジェ曲線(求心 Catmull-Rom を三次ベジェに変換)に置き換える。
 //   QGIS 標準のスムージング(Chaikin)と違い、元の頂点は動かさず、
-//   頂点の間に曲線上の点を足すだけ。張力で丸みを調整できる。
+//   頂点の間に曲線上の点を足すだけ。丸み(0〜200%)で曲がり方を調整できる。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
 //      bezier-interpolate.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
-//   3. ツールバーのベジェボタンを押し、張力と分割数を決めて「実行」
+//   3. ツールバーのベジェボタンを押し、丸みと分割数を決めて「実行」
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
 //
@@ -25,6 +25,8 @@
 // 履歴:
 //   2026-12-11 v1.0 デバッグ版(v0.1)の結果から通常版にした
 //                    (書き換えは FeatureModel の save、選択は複数選択から取る)
+//   2026-12-11 v1.1 張力(0〜1)を丸み(0〜200%、初期値 150%)に変更。
+//                    張力 0 でも角を取るだけに見えたため、より大胆に曲げられるようにした
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -143,17 +145,18 @@ Item {
     // 頂点を通る三次ベジェ曲線の点列を返す。
     //   pts: 座標配列の配列(3 次元目以降は直線補間)
     //   closed: 閉じた輪か(最後の点は最初の点と同じ前提)
-    //   tension: 0 = 求心 Catmull-Rom、1 = 元の折れ線と同じ
+    //   roundness: 頂点での接線の長さの倍率。1 = 求心 Catmull-Rom、0 = 元の折れ線、
+    //              1 より大きいと大胆に膨らむ(2 を超えると波打ちやすい)
     //   n: 1 区間あたりの分割数
     // 元の頂点は計算せずにそのまま入れるので、位置は変わらない。
-    function smoothPath(pts, closed, tension, n) {
+    function smoothPath(pts, closed, roundness, n) {
         var p = [];
         for (var i = 0; i < pts.length; i++) {
             if (p.length === 0 || !samePt(p[p.length - 1], pts[i])) p.push(pts[i].slice());
         }
         if (closed && p.length > 1 && samePt(p[0], p[p.length - 1])) p.pop();
         var L = p.length;
-        if (L < 3 || tension >= 1) return pts.map(function (q) { return q.slice(); });
+        if (L < 3 || roundness <= 0) return pts.map(function (q) { return q.slice(); });
         var dim = p[0].length;
         function reflect(a, b) { var r = []; for (var d = 0; d < dim; d++) r.push(2 * a[d] - b[d]); return r; }
         function get(k) {
@@ -166,7 +169,7 @@ Item {
             var dx = b[0] - a[0], dy = b[1] - a[1];
             return Math.max(Math.sqrt(Math.sqrt(dx * dx + dy * dy)), 1e-12);
         }
-        var s = 1 - tension;
+        var s = roundness;
         var segs = closed ? L : L - 1;
         var out = [];
         for (var sg = 0; sg < segs; sg++) {
@@ -194,18 +197,18 @@ Item {
     }
 
     // ジオメトリ全体を曲線化する。対象外の型なら null
-    function smoothWkt(wkt, tension, n) {
+    function smoothWkt(wkt, roundness, n) {
         var g = parseWkt(wkt);
         if (!g) return null;
         function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
         if (g.type === "LINESTRING") {
-            g.body = smoothPath(g.body, isClosed(g.body), tension, n);
+            g.body = smoothPath(g.body, isClosed(g.body), roundness, n);
         } else if (g.type === "MULTILINESTRING") {
-            g.body = g.body.map(function (r) { return smoothPath(r, isClosed(r), tension, n); });
+            g.body = g.body.map(function (r) { return smoothPath(r, isClosed(r), roundness, n); });
         } else if (g.type === "POLYGON") {
-            g.body = g.body.map(function (r) { return smoothPath(r, true, tension, n); });
+            g.body = g.body.map(function (r) { return smoothPath(r, true, roundness, n); });
         } else if (g.type === "MULTIPOLYGON") {
-            g.body = g.body.map(function (poly) { return poly.map(function (r) { return smoothPath(r, true, tension, n); }); });
+            g.body = g.body.map(function (poly) { return poly.map(function (r) { return smoothPath(r, true, roundness, n); }); });
         } else {
             return null;
         }
@@ -278,14 +281,15 @@ Item {
         }
     }
 
-    function run(tension, n) {
+    // roundness は % (0〜200)
+    function run(roundness, n) {
         var s = getSelection();
         if (!s || !s.layer || s.features.length === 0) {
             mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
             return;
         }
         var layer = s.layer;
-        log("実行: 張力=" + tension.toFixed(2) + " 分割=" + n + " 件数=" + s.features.length +
+        log("実行: 丸み=" + roundness + "% 分割=" + n + " 件数=" + s.features.length +
             " layer=" + safe(function () { return layer.name; }) +
             " wkbType=" + safe(function () { return layer.wkbType(); }));
         log("startEditing=" + safe(function () { return layer.startEditing(); }));
@@ -294,7 +298,7 @@ Item {
             var f = s.features[i];
             try {
                 var wkt = geomWkt(f);
-                var nw = smoothWkt(wkt, tension, n);
+                var nw = smoothWkt(wkt, roundness / 100, n);
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
@@ -340,24 +344,24 @@ Item {
         width: Math.min(mainWindow.width - 32, 420)
         x: (mainWindow.width - width) / 2
         y: Math.max(16, (mainWindow.height - height) / 3)
-        title: tl("ベジェ内挿 v1.0", "Bezier interpolate v1.0")
+        title: tl("ベジェ内挿 v1.1", "Bezier interpolate v1.1")
         onAboutToShow: {
-            tensionSlider.value = getVal("tension", 0);
+            roundSlider.value = getVal("roundness", 150);
             divSpin.value = getVal("divisions", 8);
         }
         ColumnLayout {
             anchors.fill: parent
             spacing: 8
             Label {
-                text: tl("張力: ", "Tension: ") + tensionSlider.value.toFixed(2)
+                text: tl("丸み: ", "Roundness: ") + Math.round(roundSlider.value) + "%"
             }
             Slider {
-                id: tensionSlider
+                id: roundSlider
                 Layout.fillWidth: true
-                from: 0; to: 1; stepSize: 0.05
+                from: 0; to: 200; stepSize: 10
             }
             Label {
-                text: tl("0 = なめらか / 1 = 元の折れ線", "0 = smooth / 1 = original polyline")
+                text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
                 font.pixelSize: 12; opacity: 0.7
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
             }
@@ -374,10 +378,10 @@ Item {
                     text: tl("実行", "Run")
                     highlighted: true
                     onClicked: {
-                        setVal("tension", Math.round(tensionSlider.value * 100) / 100);
+                        setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", divSpin.value);
                         settingsDialog.close();
-                        run(Math.round(tensionSlider.value * 100) / 100, divSpin.value);
+                        run(Math.round(roundSlider.value), divSpin.value);
                     }
                 }
             }
@@ -413,6 +417,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(bezierButton);
-        log("読み込み完了 v1.0");
+        log("読み込み完了 v1.1");
     }
 }
