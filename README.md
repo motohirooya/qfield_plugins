@@ -16,9 +16,6 @@ Tunes the vertices of the selected lines / polygons: insert points along a Bezie
 
 - Details: [vertex-tuner](vertex-tuner/README.md)
 
-## Notes
-
-- Plans: [Issues](https://github.com/motohirooya/qfield_plugins/issues)
 
 ## License
 
