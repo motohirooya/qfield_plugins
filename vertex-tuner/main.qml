@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.7
+// Version: 2.8(デバッグ版)
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -12,6 +12,7 @@
 //   頂点の間に曲線上の点を足すだけ。丸み(0〜200%)で曲がり方を調整できる。
 //   間引きモードでは、手書きの線のように多い頂点を減らす(曲線にはしない)。
 //   間引いてから挿入モードにかけると、少ない頂点を通るなめらかな曲線になる。
+//   移動モードでは、頂点をドラッグして動かす(v2.8)。
 //
 // 使い方:
 //   1. QField の 設定 → プラグイン →「URLからプラグインをインストール」で
@@ -53,6 +54,8 @@
 //   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
 //   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
 //   2026-12-12 v2.7 選択の色が灰色のまま残ることがあったのを直した
+//   2026-12-12 v2.8 デバッグ版: 「移動」モードを追加(#22)。頂点をドラッグして動かす。
+//                    同じ位置の頂点は一緒に動く。地図の上でのドラッグの受け取りは実機未確認
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -309,6 +312,40 @@ Item {
         return g ? buildWkt(g) : null;
     }
 
+    // 移動モード: 同じ位置の頂点をひとまとめにする(ポリゴンの始点と終点、
+    // 選択中の別の地物との共有点)。戻り値は [{ x, y, refs: [{ gi, q }] }]。
+    // q は geoms の中の座標配列そのものなので、動かすと geoms も変わる(v2.8)
+    function buildVertexGroups(geoms) {
+        var groups = [], index = {};
+        for (var gi = 0; gi < geoms.length; gi++) {
+            var paths = pathsOfGeom(geoms[gi]);
+            for (var r = 0; r < paths.length; r++) {
+                for (var k = 0; k < paths[r].length; k++) {
+                    var q = paths[r][k];
+                    var key = q[0] + "," + q[1];
+                    var g = index[key];
+                    if (g === undefined) { g = index[key] = groups.length; groups.push({ x: q[0], y: q[1], refs: [] }); }
+                    groups[g].refs.push({ gi: gi, q: q });
+                }
+            }
+        }
+        return groups;
+    }
+    // まとめた頂点を (x, y) に動かす。Z と M はそのまま
+    function moveGroup(group, x, y) {
+        group.x = x; group.y = y;
+        for (var i = 0; i < group.refs.length; i++) { group.refs[i].q[0] = x; group.refs[i].q[1] = y; }
+    }
+    // 点の一覧 pts([x, y] の配列)のうち (x, y) に一番近く、距離 r 以内のものの番号。無ければ -1
+    function nearestIndex(pts, x, y, r) {
+        var best = -1, bd = r * r;
+        for (var i = 0; i < pts.length; i++) {
+            var dx = pts[i][0] - x, dy = pts[i][1] - y, d = dx * dx + dy * dy;
+            if (d <= bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
     function countVertices(wkt) {
         var m = String(wkt).match(/-?[\d.eE+-]+(\s+-?[\d.eE+-]+)+/g);
         return m ? m.length : 0;
@@ -385,7 +422,9 @@ Item {
         return smoothWkt(wkt, r, n, minSp);
     }
 
-    function run(mode, roundness, n, sel, tol, minSp) {
+    // geoms: パネルで頂点を動かしたあとの形(動かしていなければ null)
+    // movedSet: 移動モードで動かした地物の番号 { 番号: true }
+    function run(mode, roundness, n, sel, tol, minSp, geoms, movedSet) {
         tol = tol || 0;
         minSp = minSp || 0;
         var s = sel || getSelection();
@@ -402,8 +441,12 @@ Item {
         for (var i = 0; i < s.features.length; i++) {
             var f = s.features[i];
             try {
-                var wkt = geomWkt(f);
-                var nw = processWkt(wkt, mode, roundness / 100, n, tol, minSp);
+                var wkt = geoms && geoms[i] ? buildWkt(geoms[i]) : geomWkt(f);
+                var nw;
+                if (mode === "move") {
+                    if (!movedSet || !movedSet[i]) continue;   // 動かしていない地物は書き換えない
+                    nw = wkt;
+                } else nw = processWkt(wkt, mode, roundness / 100, n, tol, minSp);
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
@@ -419,8 +462,8 @@ Item {
         }
         safe(function () { layer.triggerRepaint(); return true; });
         log("結果: 成功 " + done + " / 失敗 " + skipped);
-        mainWindow.displayToast(tl((mode === "thin" ? "間引き " : "曲線化 ") + done + " 件" + (skipped ? "(失敗 " + skipped + ")" : ""),
-                                   (mode === "thin" ? "Thinned " : "Smoothed ") + done + (skipped ? " (failed " + skipped + ")" : "")));
+        mainWindow.displayToast(tl((mode === "thin" ? "間引き " : mode === "move" ? "移動 " : "曲線化 ") + done + " 件" + (skipped ? "(失敗 " + skipped + ")" : ""),
+                                   (mode === "thin" ? "Thinned " : mode === "move" ? "Moved " : "Smoothed ") + done + (skipped ? " (failed " + skipped + ")" : "")));
     }
 
     // ---- 画面 ----------------------------------------------------
@@ -452,7 +495,16 @@ Item {
     property var keptPaths: []         // 変更後の頂点
     property var previewGeoms: []      // 選択した地物の解析済みの形(パネルを開いたときに取る)
     property bool previewOn: false
-    property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き)
+    property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き) / "move"(移動、v2.8)
+    // 移動モード(v2.8)。頂点を動かすと previewGeoms が変わり、挿入・間引きのプレビューと実行もその形を使う
+    property var vertexGroups: []      // buildVertexGroups の結果。各要素に px, py(プロジェクトCRS)を足す
+    property var moveHistory: []       // [{ gi: まとめた頂点の番号, x, y, px, py: 動かす前 }]
+    property int dragGroup: -1         // ドラッグ中の頂点
+    property var dragOff: [0, 0]       // 押した位置から頂点までのずれ(画面 px)
+    property var dragUnmap: null
+    property var dragOld: null
+    property int dragMoves: 0
+    readonly property real hitRadius: 24   // 頂点をつかめる距離(画面 px)
     // プレビューの線と頂点の色。選択中の地物は QField が赤系(選択の色)で強調表示し、
     // その上に元の線の灰色を描いても隠れてしまう(v1.8 の実機画面)。
     // 赤系と区別できる青にし、元の線は QField の選択表示に任せる(v1.9)
@@ -483,6 +535,17 @@ Item {
         } catch (e) { log("プレビューのCRS変換に失敗: " + e); return []; }
     }
 
+    function toProjectPt(x, y) {
+        if (!crsDiffers) return [x, y];
+        var p = GeometryUtils.reprojectPoint(GeometryUtils.point(x, y), previewSel.layer.crs, mapCanvas.mapSettings.destinationCrs);
+        return [p.x, p.y];
+    }
+    function toLayerPt(x, y) {
+        if (!crsDiffers) return [x, y];
+        var p = GeometryUtils.reprojectPoint(GeometryUtils.point(x, y), mapCanvas.mapSettings.destinationCrs, previewSel.layer.crs);
+        return [p.x, p.y];
+    }
+
     function startPreview() {
         var s = getSelection();
         if (!s || !s.layer || s.features.length === 0) {
@@ -497,6 +560,14 @@ Item {
         var op = [];
         previewGeoms.forEach(function (g) { op = op.concat(pathsOfGeom(g)); });
         origPaths = toProject(op);
+        try {
+            var groups = buildVertexGroups(previewGeoms);
+            groups.forEach(function (g) { var p = toProjectPt(g.x, g.y); g.px = p[0]; g.py = p[1]; });
+            vertexGroups = groups;
+            log("[debug] 移動用の頂点 " + groups.length + " か所(頂点 " + groups.reduce(function (a, g) { return a + g.refs.length; }, 0) + ")");
+        } catch (eg) { vertexGroups = []; log("移動用の頂点の準備に失敗: " + eg); }
+        moveHistory = [];
+        dragGroup = -1;
         previewOn = true;
         updatePreview();
         return true;
@@ -513,12 +584,12 @@ Item {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
-        var thin = toolMode === "thin";
+        var thin = toolMode === "thin", move = toolMode === "move";
         var tol = thin ? thinTolerance() : 0;
         var minSp = thin ? 0 : pxToMap(Math.round(spaceSlider.value));
         var cp = [];
         previewGeoms.forEach(function (g) {
-            var ng = thin ? thinGeom(g, tol) : smoothGeom(g, r, n, minSp);
+            var ng = move ? g : thin ? thinGeom(g, tol) : smoothGeom(g, r, n, minSp);
             if (ng) cp = cp.concat(pathsOfGeom(ng));
         });
         // 点はどちらのモードでも、変更後の頂点(v1.8)。線と同じ点列を使う
@@ -569,6 +640,9 @@ Item {
         curvePaths = [];
         keptPaths = [];
         previewGeoms = [];
+        vertexGroups = [];
+        moveHistory = [];
+        dragGroup = -1;
         previewCanvas.requestPaint();
     }
 
@@ -580,6 +654,87 @@ Item {
         var b = ms.screenToCoordinate(Qt.point(w, h));
         var kx = w / (b.x - a.x), ky = h / (b.y - a.y);
         return function (q) { return [(q[0] - a.x) * kx, (q[1] - a.y) * ky]; };
+    }
+
+    // screenMapper の逆(画面座標 → プロジェクトCRS)。描くときと同じ比例で戻すので、表示とずれない
+    function screenUnmapper(w, h) {
+        var ms = mapCanvas.mapSettings;
+        var a = ms.screenToCoordinate(Qt.point(0, 0));
+        var b = ms.screenToCoordinate(Qt.point(w, h));
+        var kx = (b.x - a.x) / w, ky = (b.y - a.y) / h;
+        return function (sx, sy) { return [a.x + sx * kx, a.y + sy * ky]; };
+    }
+
+    // ---- 移動モード(v2.8) ---------------------------------------
+    // 画面の (x, y) の近くにある頂点の番号。無ければ -1。地図の上の入力欄の
+    // containmentMask から呼ぶので、頂点の近くを押したときだけプラグインが受け取り、
+    // それ以外は QField の地図の操作になる
+    function hitVertex(x, y) {
+        if (!previewOn || toolMode !== "move" || vertexGroups.length === 0) return -1;
+        try {
+            var map = screenMapper(mapCanvas.width, mapCanvas.height);
+            var pts = vertexGroups.map(function (g) { return map([g.px, g.py]); });
+            return nearestIndex(pts, x, y, hitRadius);
+        } catch (e) { return -1; }
+    }
+    function dragStart(press, pos) {
+        var gi = hitVertex(press.x, press.y);
+        if (gi < 0) gi = hitVertex(pos.x, pos.y);
+        log("[debug] ドラッグ開始 押した位置 " + Math.round(press.x) + "," + Math.round(press.y) + " 頂点 " + gi);
+        if (gi < 0) { dragGroup = -1; return; }
+        try {
+            var g = vertexGroups[gi];
+            var s = screenMapper(mapCanvas.width, mapCanvas.height)([g.px, g.py]);
+            dragOff = [s[0] - press.x, s[1] - press.y];
+            dragUnmap = screenUnmapper(mapCanvas.width, mapCanvas.height);
+            dragOld = { gi: gi, x: g.x, y: g.y, px: g.px, py: g.py };
+            dragMoves = 0;
+            dragGroup = gi;
+            var c = mapCanvas.mapSettings.screenToCoordinate(Qt.point(press.x, press.y));
+            var u = dragUnmap(press.x, press.y);
+            log("[debug]   頂点 " + g.x + "," + g.y + " 共有 " + g.refs.length + " ずれ " + Math.round(dragOff[0]) + "," + Math.round(dragOff[1]) +
+                "px  screenToCoordinate " + c.x + "," + c.y + " 比例で戻した値 " + u[0] + "," + u[1]);
+            previewCanvas.requestPaint();
+        } catch (e) { dragGroup = -1; log("ドラッグ開始で例外: " + e); }
+    }
+    function dragMove(pos) {
+        if (dragGroup < 0 || !dragUnmap) return;
+        try {
+            var g = vertexGroups[dragGroup];
+            var p = dragUnmap(pos.x + dragOff[0], pos.y + dragOff[1]);
+            var l = toLayerPt(p[0], p[1]);
+            moveGroup(g, l[0], l[1]);
+            g.px = p[0]; g.py = p[1];
+            dragMoves++;
+            updatePreview();
+        } catch (e) { log("ドラッグ中の例外: " + e); }
+    }
+    function dragEnd() {
+        if (dragGroup < 0) return;
+        var g = vertexGroups[dragGroup];
+        if (g && dragOld && (g.x !== dragOld.x || g.y !== dragOld.y)) {
+            moveHistory = moveHistory.concat([dragOld]);
+            log("[debug] ドラッグ終了 頂点 " + dragGroup + " → " + g.x + "," + g.y + "(移動 " + dragMoves + " 回、履歴 " + moveHistory.length + ")");
+        } else log("[debug] ドラッグ終了(動かさなかった)");
+        dragGroup = -1;
+        dragOld = null;
+        updatePreview();
+    }
+    function undoMove() {
+        if (moveHistory.length === 0) return;
+        var h = moveHistory[moveHistory.length - 1];
+        moveHistory = moveHistory.slice(0, moveHistory.length - 1);
+        var g = vertexGroups[h.gi];
+        moveGroup(g, h.x, h.y);
+        g.px = h.px; g.py = h.py;
+        log("[debug] 1つ戻す 頂点 " + h.gi + "(残り " + moveHistory.length + ")");
+        updatePreview();
+    }
+    // 動かした地物の番号 { 番号: true }
+    function movedFeatures() {
+        var set = {};
+        moveHistory.forEach(function (h) { vertexGroups[h.gi].refs.forEach(function (ref) { set[ref.gi] = true; }); });
+        return set;
     }
 
     // 間引きの幅(画面の px)を、今の縮尺での地図単位に直す。
@@ -630,6 +785,20 @@ Item {
                 draw(plugin.curvePaths, plugin.previewColor, 3);
                 // 変更後の頂点
                 // 白い縁があると点が詰んだときに線が見えにくかった(v1.9 の実機画面)ので縁なし・小さめ
+                if (plugin.toolMode === "move") {
+                    // 移動モードはつかみやすいよう、頂点を大きく白い縁付きにする。ドラッグ中の頂点はさらに大きく
+                    for (var j = 0; j < plugin.vertexGroups.length; j++) {
+                        var g = plugin.vertexGroups[j];
+                        var s = map([g.px, g.py]);
+                        var big = j === plugin.dragGroup;
+                        var h = big ? 9 : 5;
+                        ctx.fillStyle = "white";
+                        ctx.fillRect(s[0] - h - 2, s[1] - h - 2, 2 * h + 4, 2 * h + 4);
+                        ctx.fillStyle = plugin.previewColor;
+                        ctx.fillRect(s[0] - h, s[1] - h, 2 * h, 2 * h);
+                    }
+                    return;
+                }
                 ctx.fillStyle = plugin.previewColor;
                 for (var i = 0; i < plugin.keptPaths.length; i++) {
                     var r = plugin.keptPaths[i];
@@ -648,6 +817,34 @@ Item {
         ignoreUnknownSignals: true
         function onExtentChanged() { if (plugin.previewOn) previewCanvas.requestPaint(); }
         function onVisibleExtentChanged() { if (plugin.previewOn) previewCanvas.requestPaint(); }
+    }
+
+    // 移動モードで頂点をつかむ入力欄(v2.8)。containmentMask で頂点の近くだけを
+    // 自分の範囲にするので、頂点から離れたところの操作は下の地図に届く(実機未確認)
+    Item {
+        id: moveInput
+        parent: plugin.mapCanvas
+        anchors.fill: parent
+        z: 901
+        enabled: plugin.previewOn && plugin.toolMode === "move"
+        visible: enabled
+        containmentMask: QtObject {
+            function contains(point: point): bool { return plugin.hitVertex(point.x, point.y) >= 0; }
+        }
+        DragHandler {
+            id: vertexDrag
+            target: null
+            dragThreshold: 0
+            acceptedDevices: PointerDevice.AllDevices
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveChanged: {
+                if (active) plugin.dragStart(centroid.pressPosition, centroid.position);
+                else plugin.dragEnd();
+            }
+            onCentroidChanged: { if (active) plugin.dragMove(centroid.position); }
+            onCanceled: plugin.log("[debug] ドラッグが取り消された")
+            onGrabChanged: function (transition, point) { plugin.log("[debug] grab " + transition + " device=" + plugin.safe(function () { return point.device.type; })); }
+        }
     }
 
     // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
@@ -744,7 +941,8 @@ Item {
             thinSlider.value = getVal("thinPx", 3);
             spaceSlider.value = getVal("minSpacePx", 0);
             divSpin.value = getVal("divisions", 8);
-            plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
+            var md = getVal("mode", 0);
+            plugin.toolMode = md === 1 ? "thin" : md === 2 ? "move" : "insert";
         }
         onOpened: { if (!startPreview()) close(); else dimSelection(); }
         onClosed: { restoreSelection(); stopPreview(); }
@@ -752,7 +950,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.7", "Vertex Tuner v2.7") +
+                text: tl("頂点調整 v2.8 debug", "Vertex Tuner v2.8 debug") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -772,11 +970,17 @@ Item {
                     highlighted: plugin.toolMode === "thin"
                     onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); }
                 }
+                PenButton {
+                    Layout.fillWidth: true
+                    text: tl("移動", "Move")
+                    highlighted: plugin.toolMode === "move"
+                    onClicked: { plugin.toolMode = "move"; plugin.updatePreview(); }
+                }
             }
             // モードごとの項目。StackLayout は高い方に合わせるので、切り替えてもパネルの大きさが変わらない(v2.5)
             StackLayout {
                 Layout.fillWidth: true
-                currentIndex: plugin.toolMode === "thin" ? 1 : 0
+                currentIndex: plugin.toolMode === "move" ? 2 : plugin.toolMode === "thin" ? 1 : 0
                 ColumnLayout {
                     spacing: 6
                     RowLayout {
@@ -841,6 +1045,27 @@ Item {
                     }
                     Item { Layout.fillHeight: true }
                 }
+                // 移動(v2.8)
+                ColumnLayout {
+                    spacing: 6
+                    Label {
+                        text: tl("頂点をドラッグして動かす。同じ位置の頂点は一緒に動く",
+                                 "Drag a vertex to move it. Vertices at the same spot move together")
+                        font.pixelSize: 12; opacity: 0.7
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("移動 ", "Moves ") + plugin.moveHistory.length + tl(" 回", ""); Layout.fillWidth: true }
+                        PenButton {
+                            text: tl("↶ 1つ戻る", "↶ Undo")
+                            enabled: plugin.moveHistory.length > 0
+                            opacity: enabled ? 1 : 0.4
+                            onClicked: plugin.undoMove()
+                        }
+                    }
+                    Item { Layout.fillHeight: true }
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -854,14 +1079,22 @@ Item {
                         setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", divSpin.value);
                         setVal("thinPx", Math.round(thinSlider.value));
-                        setVal("mode", plugin.toolMode === "thin" ? 1 : 0);
+                        setVal("mode", plugin.toolMode === "thin" ? 1 : plugin.toolMode === "move" ? 2 : 0);
                         var sel = plugin.previewSel;
                         var mode = plugin.toolMode;
+                        var moved = plugin.moveHistory.length > 0;
+                        if (mode === "move" && !moved) {
+                            mainWindow.displayToast(tl("頂点を動かしていません", "No vertex has been moved"));
+                            return;
+                        }
+                        // 閉じると previewGeoms が空になるので先に取っておく
+                        var geoms = moved ? plugin.previewGeoms : null;
+                        var movedSet = moved ? plugin.movedFeatures() : null;
                         setVal("minSpacePx", Math.round(spaceSlider.value));
                         var tol = mode === "thin" ? plugin.thinTolerance() : 0;
                         var minSp = mode === "thin" ? 0 : plugin.pxToMap(Math.round(spaceSlider.value));
                         settingsPanel.close();
-                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol, minSp);
+                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol, minSp, geoms, movedSet);
                     }
                 }
             }
@@ -900,6 +1133,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.7");
+        log("読み込み完了 v2.8 debug");
     }
 }
