@@ -4,7 +4,7 @@ A QField app plugin that tunes the vertices of the selected lines / polygons. It
 
 - Insert: a Bezier curve through every original vertex. Unlike the standard smoothing, the vertices stay where they are; points on the curve are added between them.
 - Thin: removes vertices while keeping the shape.
-- Move: drag vertices to move them.
+- Edit: move, add and delete vertices (with snapping).
 
 Author: motohirooya / License: MIT
 
@@ -29,7 +29,7 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
 2. **Press the button**
    Press the Vertex Tuner button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (resulting line and vertices in blue; while the panel is open, the original line turns translucent gray). You can move the map while the panel is open. Press the button again to close it.
 3. **Choose a mode and run**
-   Choose "Insert", "Thin" or "Move" at the top of the panel.
+   Choose the "Insert", "Thin" or "Edit" tab at the top of the panel.
 
    Insert (Bezier curve through the vertices):
    - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
@@ -39,12 +39,14 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
    Thin (only removes vertices; no curve):
    - Thin: removes vertices within this distance (0-20 px on screen) of the line. The ends are kept. 0 shows the original shape and vertices as they are (to check the source). Useful for hand-drawn lines with many vertices
 
-   Move (drag vertices):
-   - Press near a vertex and drag to move it. Touching away from the vertices moves the map
-   - Vertices at the same spot (polygon start/end, corners shared by selected features) move together
-   - "↶ Undo" steps back one move. "Run" saves only the features you moved
-   - Switching to Insert or Thin after moving works on the moved shape
-   - Opening the panel turns off the Pen Sketch tool (so it does not take the vertex drag)
+   Edit (move, add and delete vertices):
+   - Choose "Move", "Add" or "Delete". Move: drag a vertex. Add: tap or drag a segment midpoint (hollow square). Delete: tap a vertex (red). Lines keep at least 2 points and polygons at least 3
+   - Touching away from the vertices moves the map
+   - Vertices at the same spot (polygon start/end, corners shared by selected features) move together; adding to or deleting from a shared edge applies to both features
+   - Snap: Off / Visible layers / Same layer. While dragging, the vertex snaps to a vertex within 15 px on screen, otherwise to an edge (an orange circle shows it). "Same layer" includes features that are not selected
+   - "↶ Undo" steps back one edit. "Run" saves only the features whose shape changed
+   - Switching to Insert or Thin after editing works on the edited shape
+   - Opening the panel turns off the Pen Sketch tool (so it does not take the vertex edits)
 
    Thinning first and then inserting gives a smooth curve through fewer vertices. The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
@@ -54,6 +56,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.9 Move mode becomes Edit: add and delete vertices, snapping (Off / Visible layers / Same layer); the mode switch is now tabs
 - 2026-12-12 v2.8 Move mode (drag vertices); opening the panel turns off the Pen Sketch tool; Divisions is a slider
 - 2026-12-12 v2.7 fixed the selection color sometimes staying gray
 - 2026-12-12 v2.6 "Min gap" option for Insert

@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.9(デバッグ版)
+// Version: 2.9
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -19,7 +19,7 @@
 //      vertex-tuner.zip の URL を入れる
 //   2. 地物を選択(複数選択。同じレイヤの地物だけ)
 //   3. ツールバーの Vertex Tuner のボタンを押すと画面下にパネルが出て、地図に曲線が
-//      プレビューされる。上部で「挿入」「間引き」「移動」を選び、値を決めて(移動は頂点をドラッグして)「実行」
+//      プレビューされる。上部のタブで「挿入」「間引き」「編集」を選び、値を決めて(編集は頂点を動かして)「実行」
 //      (もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
@@ -57,9 +57,10 @@
 //   2026-12-12 v2.8 「移動」モードを追加(#22)。頂点をドラッグして動かし、同じ位置の頂点は一緒に動く。
 //                    パネルを開いたら Pen Sketch のツールをオフにする(ドラッグを取られるため。閉じても戻さない)。
 //                    1区間の分割数をスライダーにした(デバッグ版で地図の移動・ドラッグ・保存位置を実機確認)
-//   2026-12-12 v2.9 デバッグ版: 「移動」を「編集」にし、中で移動・追加・削除を選ぶ。追加は中間点をタップかドラッグ、
+//   2026-12-12 v2.9 「移動」を「編集」にし、中で移動・追加・削除を選ぶ。追加は中間点をタップかドラッグ、
 //                    削除は頂点をタップ。スナップ(なし / 表示レイヤ / 同一レイヤ)を追加。
-//                    パネル上部の「挿入・間引き・編集」をタブにした(タブは実機未確認)
+//                    パネル上部の「挿入・間引き・編集」をタブにした(デバッグ版で追加・削除・スナップ・タブを実機確認。
+//                    地物が多いときの重さと、CRS が違うレイヤへのスナップは未確認)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -1012,7 +1013,8 @@ Item {
             sv: pv.map(function (q) { return map(q); }),
             ss: ps.map(function (s) { var a = map([s[0], s[1]]), b = map([s[2], s[3]]); return [a[0], a[1], b[0], b[1]]; })
         };
-        log("[debug] スナップ先 頂点 " + pv.length + " 辺 " + ps.length + "(" + (Date.now() - t0) + "ms)");
+        var ms0 = Date.now() - t0;
+        if (ms0 > 200) log("スナップ先の準備に " + ms0 + "ms(頂点 " + pv.length + " 辺 " + ps.length + ")");
     }
     // 選択中でない地物のスナップ先。1: 表示中のベクタレイヤ、2: 編集中のレイヤ
     function loadSnapLayerCands() {
@@ -1044,7 +1046,7 @@ Item {
                     it = LayerUtils.createFeatureIteratorFromExpression(layer, "bbox($geometry, geom_from_wkt('" + wkt + "'))");
                     how = "expr";
                 }
-            } catch (e) { log("[debug] " + name + ": 地物を読めない " + e); continue; }
+            } catch (e) { log(name + ": スナップ先の地物を読めない " + e); continue; }
             var nf = 0, nv0 = pv.length;
             try {
                 while (it.hasNext()) {
@@ -1065,12 +1067,12 @@ Item {
                     });
                     if (pv.length > limit) { full = true; log("スナップ先が多いので " + limit + " 点で打ち切り"); break; }
                 }
-            } catch (e2) { log("[debug] " + name + ": 読み込み中の例外 " + e2); }
+            } catch (e2) { log(name + ": スナップ先の読み込み中の例外 " + e2); }
             try { it.close(); } catch (e3) {}
-            log("[debug] スナップ先 " + name + "(" + how + ") 地物 " + nf + " 頂点 " + (pv.length - nv0));
         }
         snapLayerCache = { key: key, pv: pv, ps: ps };
-        log("[debug] スナップ先の読み込み " + (Date.now() - t0) + "ms");
+        var ms1 = Date.now() - t0;
+        if (ms1 > 200) log("スナップ先の読み込みに " + ms1 + "ms(レイヤ " + layers.length + "、頂点 " + pv.length + ")");
         return snapLayerCache;
     }
 
@@ -1349,7 +1351,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.9 debug", "Vertex Tuner v2.9 debug") +
+                text: tl("頂点調整 v2.9", "Vertex Tuner v2.9") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -1536,6 +1538,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.9 debug");
+        log("読み込み完了 v2.9");
     }
 }
