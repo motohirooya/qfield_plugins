@@ -1,9 +1,10 @@
 # Vertex Tuner (QField plugin)
 
-A QField app plugin that tunes the vertices of the selected lines / polygons. It has two modes.
+A QField app plugin that tunes the vertices of the selected lines / polygons. It has three modes.
 
 - Insert: a Bezier curve through every original vertex. Unlike the standard smoothing, the vertices stay where they are; points on the curve are added between them.
 - Thin: removes vertices while keeping the shape.
+- Move: drag vertices to move them.
 
 Author: motohirooya / License: MIT
 
@@ -28,15 +29,22 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
 2. **Press the button**
    Press the Vertex Tuner button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (resulting line and vertices in blue; while the panel is open, the original line turns translucent gray). You can move the map while the panel is open. Press the button again to close it.
 3. **Choose a mode and run**
-   Choose "Insert" or "Thin" at the top of the panel.
+   Choose "Insert", "Thin" or "Move" at the top of the panel.
 
    Insert (Bezier curve through the vertices):
    - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
    - Min gap: added points are kept at least this far apart on screen (0-40 px). 0 = off. Original vertices are never removed
-   - Divisions per segment: how many pieces between two vertices
+   - Divisions: how many pieces between two vertices (2-32)
 
    Thin (only removes vertices; no curve):
    - Thin: removes vertices within this distance (0-20 px on screen) of the line. The ends are kept. 0 shows the original shape and vertices as they are (to check the source). Useful for hand-drawn lines with many vertices
+
+   Move (drag vertices):
+   - Press near a vertex and drag to move it. Touching away from the vertices moves the map
+   - Vertices at the same spot (polygon start/end, corners shared by selected features) move together
+   - "↶ Undo" steps back one move. "Run" saves only the features you moved
+   - Switching to Insert or Thin after moving works on the moved shape
+   - Opening the panel turns off the Pen Sketch tool (so it does not take the vertex drag)
 
    Thinning first and then inserting gives a smooth curve through fewer vertices. The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
@@ -46,6 +54,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.8 Move mode (drag vertices); opening the panel turns off the Pen Sketch tool; Divisions is a slider
 - 2026-12-12 v2.7 fixed the selection color sometimes staying gray
 - 2026-12-12 v2.6 "Min gap" option for Insert
 - 2026-12-12 v2.5 same panel size in both modes

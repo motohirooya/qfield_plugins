@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.8(デバッグ版)
+// Version: 2.8
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -19,7 +19,7 @@
 //      vertex-tuner.zip の URL を入れる
 //   2. 地物を長押しして選択(複数選択。同じレイヤの地物だけ)
 //   3. ツールバーの Vertex Tuner のボタンを押すと画面下にパネルが出て、地図に曲線が
-//      プレビューされる。上部で「挿入」か「間引き」を選び、値を決めて「実行」
+//      プレビューされる。上部で「挿入」「間引き」「移動」を選び、値を決めて(移動は頂点をドラッグして)「実行」
 //      (もう一度押すと閉じる)
 //   4. ボタン長押し、または設定画面の「ログ」でログを開く(不具合の報告用)
 //   書き換えは QField の「元に戻す」で戻せる
@@ -54,9 +54,9 @@
 //   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
 //   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
 //   2026-12-12 v2.7 選択の色が灰色のまま残ることがあったのを直した
-//   2026-12-12 v2.8 デバッグ版: 「移動」モードを追加(#22)。頂点をドラッグして動かす。
-//                    同じ位置の頂点は一緒に動く。地図の上でのドラッグの受け取りは実機未確認。
-//                    パネルを開いたら Pen Sketch のツールをオフにする(ドラッグを取られるため。閉じても戻さない)
+//   2026-12-12 v2.8 「移動」モードを追加(#22)。頂点をドラッグして動かし、同じ位置の頂点は一緒に動く。
+//                    パネルを開いたら Pen Sketch のツールをオフにする(ドラッグを取られるため。閉じても戻さない)。
+//                    1区間の分割数をスライダーにした(デバッグ版で地図の移動・ドラッグ・保存位置を実機確認)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -565,7 +565,7 @@ Item {
             var groups = buildVertexGroups(previewGeoms);
             groups.forEach(function (g) { var p = toProjectPt(g.x, g.y); g.px = p[0]; g.py = p[1]; });
             vertexGroups = groups;
-            log("[debug] 移動用の頂点 " + groups.length + " か所(頂点 " + groups.reduce(function (a, g) { return a + g.refs.length; }, 0) + ")");
+            log("移動用の頂点 " + groups.length + " か所(頂点 " + groups.reduce(function (a, g) { return a + g.refs.length; }, 0) + ")");
         } catch (eg) { vertexGroups = []; log("移動用の頂点の準備に失敗: " + eg); }
         moveHistory = [];
         dragGroup = -1;
@@ -584,7 +584,7 @@ Item {
     function computePreview() {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
-        var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
+        var r = Math.round(roundSlider.value) / 100, n = Math.round(divSlider.value);
         var thin = toolMode === "thin", move = toolMode === "move";
         var tol = thin ? thinTolerance() : 0;
         var minSp = thin ? 0 : pxToMap(Math.round(spaceSlider.value));
@@ -647,7 +647,6 @@ Item {
                     return;
                 }
             }
-            log("[debug] Pen Sketch の penSketchToolOff が見つからない");
         } catch (e) { log("Pen Sketch のツールをオフにできなかった: " + e); }
     }
 
@@ -698,8 +697,7 @@ Item {
     function dragStart(press, pos) {
         var gi = hitVertex(press.x, press.y);
         if (gi < 0) gi = hitVertex(pos.x, pos.y);
-        log("[debug] ドラッグ開始 押した位置 " + Math.round(press.x) + "," + Math.round(press.y) + " 頂点 " + gi);
-        if (gi < 0) { dragGroup = -1; return; }
+        if (gi < 0) { dragGroup = -1; log("ドラッグ開始の位置に頂点がない"); return; }
         try {
             var g = vertexGroups[gi];
             var s = screenMapper(mapCanvas.width, mapCanvas.height)([g.px, g.py]);
@@ -708,10 +706,6 @@ Item {
             dragOld = { gi: gi, x: g.x, y: g.y, px: g.px, py: g.py };
             dragMoves = 0;
             dragGroup = gi;
-            var c = mapCanvas.mapSettings.screenToCoordinate(Qt.point(press.x, press.y));
-            var u = dragUnmap(press.x, press.y);
-            log("[debug]   頂点 " + g.x + "," + g.y + " 共有 " + g.refs.length + " ずれ " + Math.round(dragOff[0]) + "," + Math.round(dragOff[1]) +
-                "px  screenToCoordinate " + c.x + "," + c.y + " 比例で戻した値 " + u[0] + "," + u[1]);
             previewCanvas.requestPaint();
         } catch (e) { dragGroup = -1; log("ドラッグ開始で例外: " + e); }
     }
@@ -732,8 +726,8 @@ Item {
         var g = vertexGroups[dragGroup];
         if (g && dragOld && (g.x !== dragOld.x || g.y !== dragOld.y)) {
             moveHistory = moveHistory.concat([dragOld]);
-            log("[debug] ドラッグ終了 頂点 " + dragGroup + " → " + g.x + "," + g.y + "(移動 " + dragMoves + " 回、履歴 " + moveHistory.length + ")");
-        } else log("[debug] ドラッグ終了(動かさなかった)");
+            log("頂点 " + dragGroup + " → " + g.x + "," + g.y + "(移動 " + dragMoves + " 回、履歴 " + moveHistory.length + ")");
+        }
         dragGroup = -1;
         dragOld = null;
         updatePreview();
@@ -745,7 +739,7 @@ Item {
         var g = vertexGroups[h.gi];
         moveGroup(g, h.x, h.y);
         g.px = h.px; g.py = h.py;
-        log("[debug] 1つ戻す 頂点 " + h.gi + "(残り " + moveHistory.length + ")");
+        log("1つ戻す 頂点 " + h.gi + "(残り " + moveHistory.length + ")");
         updatePreview();
     }
     // 動かした地物の番号 { 番号: true }
@@ -838,7 +832,7 @@ Item {
     }
 
     // 移動モードで頂点をつかむ入力欄(v2.8)。containmentMask で頂点の近くだけを
-    // 自分の範囲にするので、頂点から離れたところの操作は下の地図に届く(実機未確認)
+    // 自分の範囲にするので、頂点から離れたところの操作は下の地図に届く(v2.8 の実機で確認)
     Item {
         id: moveInput
         parent: plugin.mapCanvas
@@ -860,8 +854,7 @@ Item {
                 else plugin.dragEnd();
             }
             onCentroidChanged: { if (active) plugin.dragMove(centroid.position); }
-            onCanceled: plugin.log("[debug] ドラッグが取り消された")
-            onGrabChanged: function (transition, point) { plugin.log("[debug] grab " + transition + " device=" + plugin.safe(function () { return point.device.type; })); }
+            onCanceled: plugin.log("ドラッグが取り消された")
         }
     }
 
@@ -958,7 +951,7 @@ Item {
             roundSlider.value = getVal("roundness", 150);
             thinSlider.value = getVal("thinPx", 3);
             spaceSlider.value = getVal("minSpacePx", 0);
-            divSpin.value = getVal("divisions", 8);
+            divSlider.value = getVal("divisions", 8);
             var md = getVal("mode", 0);
             plugin.toolMode = md === 1 ? "thin" : md === 2 ? "move" : "insert";
         }
@@ -968,7 +961,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.8 debug", "Vertex Tuner v2.8 debug") +
+                text: tl("頂点調整 v2.8", "Vertex Tuner v2.8") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -1026,19 +1019,18 @@ Item {
                         }
                         PenButton { text: "+"; flat: true; fontSize: 22; onClicked: spaceSlider.step(1) }
                     }
+                    // 1区間の分割数。ほかの項目とそろえてスライダーにした(v2.8)
                     RowLayout {
-                        Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
-                        // 標準の SpinBox もペンで押せなかったので、自作のボタンで作った(v2.3)
-                        RowLayout {
-                            id: divSpin
-                            property int from: 2
-                            property int to: 32
-                            property int value: 8
+                        Layout.fillWidth: true
+                        Label { text: tl("分割数 ", "Divisions ") + Math.round(divSlider.value); Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSlider.step(-1) }
+                        BigSlider {
+                            id: divSlider
+                            Layout.fillWidth: true
+                            from: 2; to: 32; stepSize: 1; value: 8
                             onValueChanged: plugin.updatePreview()
-                            PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.max(divSpin.from, divSpin.value - 1) }
-                            Label { text: divSpin.value; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
-                            PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.min(divSpin.to, divSpin.value + 1) }
                         }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSlider.step(1) }
                     }
                 }
                 ColumnLayout {
@@ -1095,7 +1087,7 @@ Item {
                     highlighted: true
                     onClicked: {
                         setVal("roundness", Math.round(roundSlider.value));
-                        setVal("divisions", divSpin.value);
+                        setVal("divisions", Math.round(divSlider.value));
                         setVal("thinPx", Math.round(thinSlider.value));
                         setVal("mode", plugin.toolMode === "thin" ? 1 : plugin.toolMode === "move" ? 2 : 0);
                         var sel = plugin.previewSel;
@@ -1112,7 +1104,7 @@ Item {
                         var tol = mode === "thin" ? plugin.thinTolerance() : 0;
                         var minSp = mode === "thin" ? 0 : plugin.pxToMap(Math.round(spaceSlider.value));
                         settingsPanel.close();
-                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol, minSp, geoms, movedSet);
+                        run(mode, Math.round(roundSlider.value), Math.round(divSlider.value), sel, tol, minSp, geoms, movedSet);
                     }
                 }
             }
@@ -1151,6 +1143,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.8 debug");
+        log("読み込み完了 v2.8");
     }
 }
