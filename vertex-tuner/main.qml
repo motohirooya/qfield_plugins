@@ -58,7 +58,8 @@
 //                    パネルを開いたら Pen Sketch のツールをオフにする(ドラッグを取られるため。閉じても戻さない)。
 //                    1区間の分割数をスライダーにした(デバッグ版で地図の移動・ドラッグ・保存位置を実機確認)
 //   2026-12-12 v2.9 デバッグ版: 「移動」を「編集」にし、中で移動・追加・削除を選ぶ。追加は中間点をタップかドラッグ、
-//                    削除は頂点をタップ。スナップ(なし / 表示レイヤ / 同一レイヤ)を追加。実機未確認
+//                    削除は頂点をタップ。スナップ(なし / 表示レイヤ / 同一レイヤ)を追加。
+//                    パネル上部の「挿入・間引き・編集」をタブにした(タブは実機未確認)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -1244,6 +1245,37 @@ Item {
         }
     }
 
+    // パネル上部のモードのタブ(v2.9)。PenButton と同じく TapHandler で受け、ペンでも押せる
+    component ModeTab: Item {
+        id: mt
+        property string text: ""
+        property bool selected: false
+        signal clicked()
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Label {
+            anchors.centerIn: parent
+            text: mt.text
+            font.pixelSize: 17
+            font.bold: mt.selected
+            opacity: mt.selected ? 1 : 0.55
+        }
+        Rectangle {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            height: 4
+            color: Theme.mainColor
+            visible: mt.selected
+        }
+        Rectangle { anchors.fill: parent; color: "#20000000"; visible: mtTap.pressed }
+        TapHandler {
+            id: mtTap
+            acceptedDevices: PointerDevice.AllDevices
+            gesturePolicy: TapHandler.WithinBounds
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onTapped: mt.clicked()
+        }
+    }
+
     component BigSlider: Item {
         id: bs
         Layout.preferredHeight: 44
@@ -1321,27 +1353,18 @@ Item {
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
-            // モードの切り替え。選んだモードの項目だけを出す
-            RowLayout {
+            // モードの切り替え。選んだモードの項目だけを出す。
+            // 中の「移動・追加・削除」などのボタンと見分けやすいよう、文字だけのタブにした(v2.9、比較画像の案 A)
+            Item {
                 Layout.fillWidth: true
-                spacing: 4
-                PenButton {
-                    Layout.fillWidth: true
-                    text: tl("挿入", "Insert")
-                    highlighted: plugin.toolMode === "insert"
-                    onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); }
-                }
-                PenButton {
-                    Layout.fillWidth: true
-                    text: tl("間引き", "Thin")
-                    highlighted: plugin.toolMode === "thin"
-                    onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); }
-                }
-                PenButton {
-                    Layout.fillWidth: true
-                    text: tl("編集", "Edit")
-                    highlighted: plugin.toolMode === "move"
-                    onClicked: { plugin.toolMode = "move"; plugin.updatePreview(); }
+                Layout.preferredHeight: 44
+                Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: "#dddddd" }
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 0
+                    ModeTab { text: tl("挿入", "Insert"); selected: plugin.toolMode === "insert"; onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); } }
+                    ModeTab { text: tl("間引き", "Thin"); selected: plugin.toolMode === "thin"; onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); } }
+                    ModeTab { text: tl("編集", "Edit"); selected: plugin.toolMode === "move"; onClicked: { plugin.toolMode = "move"; plugin.updatePreview(); } }
                 }
             }
             // モードごとの項目。StackLayout は高い方に合わせるので、切り替えてもパネルの大きさが変わらない(v2.5)
