@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.1
+// Version: 2.7
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -47,6 +47,12 @@
 //                    プレビュー中は QField の選択の色を半透明の灰色にし、青い線が見えるようにする。
 //                    頂点の点の白い縁をやめ、小さくした
 //   2026-12-11 v2.1 アイコンを変更(頂点のある鋭角の線と、なめらかな線)
+//   2026-12-12 v2.2 プレビューを軽くした(WKT をパネルを開いたときに 1 回だけ取る)
+//   2026-12-12 v2.3 パネルのボタンと分割数を自作のボタンにし、ペンで押せるようにした
+//   2026-12-12 v2.4 プレビューを軽くした(文字列を作らずに計算、スライダーの間はまとめて計算、点を四角に)
+//   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
+//   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
+//   2026-12-12 v2.7 選択の色が灰色のまま残ることがあったのを直した
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -167,9 +173,11 @@ Item {
     //   closed: 閉じた輪か(最後の点は最初の点と同じ前提)
     //   roundness: 頂点での接線の長さの倍率。1 = 求心 Catmull-Rom、0 = 元の折れ線、
     //              1 より大きいと大胆に膨らむ(2 を超えると波打ちやすい)
-    //   n: 1 区間あたりの分割数
+    //   n: 1 区間あたりの分割数(minSp があるときは上限)
+    //   minSp: 足す点どうしの最小間隔(地図単位。0 以下なら使わない)。区間の長さ / minSp まで
+    //          分割数を減らす。足す点だけを調整し、元の頂点は減らさない(v2.6)
     // 元の頂点は計算せずにそのまま入れるので、位置は変わらない。
-    function smoothPath(pts, closed, roundness, n) {
+    function smoothPath(pts, closed, roundness, n, minSp) {
         var p = [];
         for (var i = 0; i < pts.length; i++) {
             if (p.length === 0 || !samePt(p[p.length - 1], pts[i])) p.push(pts[i].slice());
@@ -203,8 +211,15 @@ Item {
                 c2.push(p2[d] - s * t12 * m2 / 3);
             }
             out.push(p1.slice());
-            for (var k = 1; k < n; k++) {
-                var t = k / n, u = 1 - t;
+            var segN = n;
+            if (minSp > 0) {
+                // 曲線の長さは、弦と制御点の折れ線の長さの平均で近似する
+                function dist(a, b) { return Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
+                var len = (dist(p1, p2) + dist(p1, c1) + dist(c1, c2) + dist(c2, p2)) / 2;
+                segN = Math.max(1, Math.min(n, Math.floor(len / minSp)));
+            }
+            for (var k = 1; k < segN; k++) {
+                var t = k / segN, u = 1 - t;
                 var b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
                 var q = [b0 * p1[0] + b1 * c1[0] + b2 * c2[0] + b3 * p2[0],
                          b0 * p1[1] + b1 * c1[1] + b2 * c2[1] + b3 * p2[1]];
@@ -257,37 +272,41 @@ Item {
         return out.length >= 4 ? out : pts;
     }
 
-    // ジオメトリ全体の頂点を間引いた WKT を返す。対象外の型なら null
-    function thinWkt(wkt, tol) {
-        var g = parseWkt(wkt);
+    // 解析済みのジオメトリ({ type, dims, body })の各線・各輪に fn(点列, 閉じているか) をかけ、
+    // 新しいジオメトリを返す。対象外の型なら null。元の g は変えない。
+    // プレビューでは WKT の文字列を作らず、これを直接使う(v2.4。文字列の作成と解析が重かった)。
+    function mapRings(g, fn) {
         if (!g) return null;
         function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
-        if (!(tol > 0)) return /^(LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON)$/.test(g.type) ? wkt : null;
-        if (g.type === "LINESTRING") g.body = simplifyPath(g.body, isClosed(g.body), tol);
-        else if (g.type === "MULTILINESTRING") g.body = g.body.map(function (r) { return simplifyPath(r, isClosed(r), tol); });
-        else if (g.type === "POLYGON") g.body = g.body.map(function (r) { return simplifyPath(r, true, tol); });
-        else if (g.type === "MULTIPOLYGON") g.body = g.body.map(function (pl) { return pl.map(function (r) { return simplifyPath(r, true, tol); }); });
+        var body;
+        if (g.type === "LINESTRING") body = fn(g.body, isClosed(g.body));
+        else if (g.type === "MULTILINESTRING") body = g.body.map(function (r) { return fn(r, isClosed(r)); });
+        else if (g.type === "POLYGON") body = g.body.map(function (r) { return fn(r, true); });
+        else if (g.type === "MULTIPOLYGON") body = g.body.map(function (pl) { return pl.map(function (r) { return fn(r, true); }); });
         else return null;
-        return buildWkt(g);
+        return { type: g.type, dims: g.dims, body: body };
+    }
+    function thinGeom(g, tol) { return mapRings(g, function (r, c) { return simplifyPath(r, c, tol); }); }
+    function smoothGeom(g, roundness, n, minSp) { return mapRings(g, function (r, c) { return smoothPath(r, c, roundness, n, minSp); }); }
+    // 線・輪ごとの点列の一覧
+    function pathsOfGeom(g) {
+        if (!g) return [];
+        if (g.type === "LINESTRING") return [g.body];
+        if (g.type === "MULTILINESTRING" || g.type === "POLYGON") return g.body;
+        if (g.type === "MULTIPOLYGON") { var out = []; g.body.forEach(function (p) { p.forEach(function (r) { out.push(r); }); }); return out; }
+        return [];
+    }
+
+    // ジオメトリ全体の頂点を間引いた WKT を返す。対象外の型なら null
+    function thinWkt(wkt, tol) {
+        var g = thinGeom(parseWkt(wkt), tol);
+        return g ? buildWkt(g) : null;
     }
 
     // ジオメトリ全体を曲線化する。対象外の型なら null
-    function smoothWkt(wkt, roundness, n) {
-        var g = parseWkt(wkt);
-        if (!g) return null;
-        function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
-        if (g.type === "LINESTRING") {
-            g.body = smoothPath(g.body, isClosed(g.body), roundness, n);
-        } else if (g.type === "MULTILINESTRING") {
-            g.body = g.body.map(function (r) { return smoothPath(r, isClosed(r), roundness, n); });
-        } else if (g.type === "POLYGON") {
-            g.body = g.body.map(function (r) { return smoothPath(r, true, roundness, n); });
-        } else if (g.type === "MULTIPOLYGON") {
-            g.body = g.body.map(function (poly) { return poly.map(function (r) { return smoothPath(r, true, roundness, n); }); });
-        } else {
-            return null;
-        }
-        return buildWkt(g);
+    function smoothWkt(wkt, roundness, n, minSp) {
+        var g = smoothGeom(parseWkt(wkt), roundness, n, minSp);
+        return g ? buildWkt(g) : null;
     }
 
     function countVertices(wkt) {
@@ -360,20 +379,22 @@ Item {
     // sel はパネルを開いたときの選択(無ければ今の選択を取る)
     // tol は間引きの幅(地図単位、0 = 間引かない)
     // 1 本分の処理。挿入: 頂点を通るベジェ曲線にする / 間引き: 頂点を減らすだけ
-    function processWkt(wkt, mode, r, n, tol) {
+    // tol: 間引きの幅、minSp: 挿入で足す点の最小間隔(どちらも地図単位)
+    function processWkt(wkt, mode, r, n, tol, minSp) {
         if (mode === "thin") return thinWkt(wkt, tol);
-        return smoothWkt(wkt, r, n);
+        return smoothWkt(wkt, r, n, minSp);
     }
 
-    function run(mode, roundness, n, sel, tol) {
+    function run(mode, roundness, n, sel, tol, minSp) {
         tol = tol || 0;
+        minSp = minSp || 0;
         var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
             mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
             return;
         }
         var layer = s.layer;
-        log("実行: モード=" + mode + " 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 件数=" + s.features.length +
+        log("実行: モード=" + mode + " 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 最小間隔=" + minSp + " 件数=" + s.features.length +
             " layer=" + safe(function () { return layer.name; }) +
             " wkbType=" + safe(function () { return layer.wkbType(); }));
         log("startEditing=" + safe(function () { return layer.startEditing(); }));
@@ -382,7 +403,7 @@ Item {
             var f = s.features[i];
             try {
                 var wkt = geomWkt(f);
-                var nw = processWkt(wkt, mode, roundness / 100, n, tol);
+                var nw = processWkt(wkt, mode, roundness / 100, n, tol, minSp);
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
@@ -429,6 +450,7 @@ Item {
     property var origPaths: []         // 元の線 [[ [x,y], ... ], ...](プロジェクトCRS)
     property var curvePaths: []        // 曲線
     property var keptPaths: []         // 変更後の頂点
+    property var previewGeoms: []      // 選択した地物の解析済みの形(パネルを開いたときに取る)
     property bool previewOn: false
     property string toolMode: "insert"   // "insert"(ベジェ挿入) / "thin"(間引き)
     // プレビューの線と頂点の色。選択中の地物は QField が赤系(選択の色)で強調表示し、
@@ -470,30 +492,38 @@ Item {
         previewSel = s;
         crsDiffers = safe(function () { return s.layer.crs.authid !== mapCanvas.mapSettings.destinationCrs.authid; }) === true;
         if (crsDiffers) log("レイヤCRSとプロジェクトCRSが違う: " + safe(function () { return s.layer.crs.authid; }));
+        // 形はパネルを開いたときに 1 回だけ取り出して解析しておく(スライダーを動かすたびに取ると重い)
+        previewGeoms = s.features.map(function (f) { return parseWkt(geomWkt(f)); });
         var op = [];
-        s.features.forEach(function (f) { op = op.concat(pathsOfWkt(geomWkt(f))); });
+        previewGeoms.forEach(function (g) { op = op.concat(pathsOfGeom(g)); });
         origPaths = toProject(op);
         previewOn = true;
         updatePreview();
         return true;
     }
 
+    // スライダーを動かしている間は計算が追いつかないので、まとめて間引いて計算する
     function updatePreview() {
+        if (!previewOn || !previewSel) return;
+        if (!previewTimer.running) previewTimer.start();
+    }
+    Timer { id: previewTimer; interval: 40; repeat: false; onTriggered: plugin.computePreview() }
+
+    function computePreview() {
         if (!previewOn || !previewSel) return;
         var t0 = Date.now();
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
         var thin = toolMode === "thin";
         var tol = thin ? thinTolerance() : 0;
-        var cp = [], kp = [];
-        previewSel.features.forEach(function (f) {
-            var nw = processWkt(geomWkt(f), toolMode, r, n, tol);
-            if (!nw) return;
-            cp = cp.concat(pathsOfWkt(nw));
-            // 点はどちらのモードでも、変更後の頂点(v1.8)
-            kp = kp.concat(pathsOfWkt(nw));
+        var minSp = thin ? 0 : pxToMap(Math.round(spaceSlider.value));
+        var cp = [];
+        previewGeoms.forEach(function (g) {
+            var ng = thin ? thinGeom(g, tol) : smoothGeom(g, r, n, minSp);
+            if (ng) cp = cp.concat(pathsOfGeom(ng));
         });
+        // 点はどちらのモードでも、変更後の頂点(v1.8)。線と同じ点列を使う
         curvePaths = toProject(cp);
-        keptPaths = toProject(kp);
+        keptPaths = curvePaths;
         previewCanvas.requestPaint();
         var ms = Date.now() - t0;
         if (ms > 50) log("プレビュー計算 " + ms + "ms");
@@ -501,14 +531,25 @@ Item {
 
     // QField は選択中の地物を選択の色で、プラグインの描画より上に描くので、
     // 青いプレビューが下に隠れた(v1.9 の実機画面)。プレビュー中だけ選択の色を
-    // 半透明の灰色にし、閉じたら元に戻す(実機未確認。効いたかはログで見る)。
+    // 半透明の灰色にし、閉じたら元に戻す(v2.0 の実機で効くことを確認)。
+    // パネルを開いたままプラグインが読み直されると灰色のまま残り、次に開いたとき灰色を
+    // 「元の色」として覚えてしまった(v2.6 の実機ログ)。元の色は設定にも保存し、今の色が
+    // 灰色ならそちらを使う(v2.7)。
+    readonly property string dimColor: "#66808080"
     property var savedSelectionColor: null
     function dimSelection() {
         try {
             var ff = iface.findItemByObjectName("featureForm");
             if (!ff || ff.selectionColor === undefined) { log("selectionColor なし"); return; }
-            savedSelectionColor = ff.selectionColor;
-            ff.selectionColor = "#66808080";
+            var cur = String(ff.selectionColor);
+            if (cur.toLowerCase() === dimColor) {
+                cur = store ? String(store.value("global_origSelColor", "#ff7777")) : "#ff7777";
+                log("選択の色が灰色のまま残っていたので、元の色を " + cur + " とする");
+            } else if (store) {
+                store.setValue("global_origSelColor", cur); store.sync();
+            }
+            savedSelectionColor = cur;
+            ff.selectionColor = dimColor;
             log("選択の色 " + savedSelectionColor + " → " + ff.selectionColor);
         } catch (e) { log("選択の色の変更に失敗: " + e); }
     }
@@ -527,6 +568,7 @@ Item {
         origPaths = [];
         curvePaths = [];
         keptPaths = [];
+        previewGeoms = [];
         previewCanvas.requestPaint();
     }
 
@@ -542,15 +584,16 @@ Item {
 
     // 間引きの幅(画面の px)を、今の縮尺での地図単位に直す。
     // レイヤCRSとプロジェクトCRSが違うときは単位が合わないことがある(未対応)。
-    function thinTolerance() {
-        var px = Math.round(thinSlider.value);
-        if (px <= 0) return 0;
+    function thinTolerance() { return pxToMap(Math.round(thinSlider.value)); }
+    // 画面の px を今の縮尺での地図単位に直す(間引きの幅、挿入の最小間隔で使う)
+    function pxToMap(px) {
+        if (!(px > 0)) return 0;
         try {
             var w = mapCanvas.width > 0 ? mapCanvas.width : 100;
             var ms = mapCanvas.mapSettings;
             var a = ms.screenToCoordinate(Qt.point(0, 0)), b = ms.screenToCoordinate(Qt.point(w, 0));
             return px * Math.abs(b.x - a.x) / w;
-        } catch (e) { log("間引き幅の計算に失敗: " + e); return 0; }
+        } catch (e) { log("px から地図単位への変換に失敗: " + e); return 0; }
     }
 
     Item {
@@ -592,7 +635,7 @@ Item {
                     var r = plugin.keptPaths[i];
                     for (var k = 0; k < r.length; k++) {
                         var p = map(r[k]);
-                        ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 2 * Math.PI); ctx.fill();
+                        ctx.fillRect(p[0] - 2.5, p[1] - 2.5, 5, 5);   // 円より速い四角(v2.4)
                     }
                 }
             }
@@ -609,6 +652,37 @@ Item {
 
     // 標準の Slider はつまみが小さく、地図の上で指・ペンが外れやすかった(v1.2 の実機)。
     // 高さを取り、帯のどこを触っても・なぞってもその位置の値になる自作のスライダー(v1.3)。
+    // パネルのボタン。標準の Button / ToolButton はペンで押すと見た目は反応するのに
+    // clicked が来なかった(v2.1、v2.2 で TapHandler を足しても同じ)。ペンで動いた
+    // 自作スライダーと同じく、四角と TapHandler だけで作ったボタンにした(v2.3)。
+    component PenButton: Rectangle {
+        id: pb
+        property string text: ""
+        property bool highlighted: false
+        property bool flat: false
+        property real fontSize: 16
+        signal clicked()
+        implicitHeight: 44
+        implicitWidth: Math.max(flat ? 44 : 72, lbl.implicitWidth + (flat ? 16 : 32))
+        radius: height / 2
+        readonly property color base: flat ? "transparent" : (highlighted ? Theme.mainColor : "#5a5a5a")
+        color: tap.pressed ? (flat ? "#40ffffff" : Qt.darker(base, 1.3)) : base
+        Label {
+            id: lbl
+            anchors.centerIn: parent
+            text: pb.text
+            color: "white"
+            font.pixelSize: pb.fontSize
+        }
+        TapHandler {
+            id: tap
+            acceptedDevices: PointerDevice.AllDevices
+            gesturePolicy: TapHandler.WithinBounds
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onTapped: pb.clicked()
+        }
+    }
+
     component BigSlider: Item {
         id: bs
         Layout.preferredHeight: 44
@@ -668,6 +742,7 @@ Item {
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
             thinSlider.value = getVal("thinPx", 3);
+            spaceSlider.value = getVal("minSpacePx", 0);
             divSpin.value = getVal("divisions", 8);
             plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
         }
@@ -677,7 +752,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.1", "Vertex Tuner v2.1") +
+                text: tl("頂点調整 v2.7", "Vertex Tuner v2.7") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -685,69 +760,94 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Button {
+                PenButton {
                     Layout.fillWidth: true
                     text: tl("挿入", "Insert")
                     highlighted: plugin.toolMode === "insert"
                     onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); }
                 }
-                Button {
+                PenButton {
                     Layout.fillWidth: true
                     text: tl("間引き", "Thin")
                     highlighted: plugin.toolMode === "thin"
                     onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); }
                 }
             }
-            RowLayout {
+            // モードごとの項目。StackLayout は高い方に合わせるので、切り替えてもパネルの大きさが変わらない(v2.5)
+            StackLayout {
                 Layout.fillWidth: true
-                visible: plugin.toolMode === "insert"
-                Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
-                ToolButton { text: "−"; font.pixelSize: 22; onClicked: roundSlider.step(-1) }
-                BigSlider {
-                    id: roundSlider
-                    Layout.fillWidth: true
-                    from: 0; to: 200; stepSize: 10; value: 150
-                    onValueChanged: plugin.updatePreview()
+                currentIndex: plugin.toolMode === "thin" ? 1 : 0
+                ColumnLayout {
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("丸み ", "Roundness ") + Math.round(roundSlider.value) + "%"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: roundSlider.step(-1) }
+                        BigSlider {
+                            id: roundSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 200; stepSize: 10; value: 150
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: roundSlider.step(1) }
+                    }
+                    // 足す点どうしの最小間隔(画面の px)。0 = 使わない。元の頂点は減らさない(v2.6)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("最小間隔 ", "Min gap ") + Math.round(spaceSlider.value) + "px"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: spaceSlider.step(-1) }
+                        BigSlider {
+                            id: spaceSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 40; stepSize: 2; value: 0
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: spaceSlider.step(1) }
+                    }
+                    RowLayout {
+                        Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
+                        // 標準の SpinBox もペンで押せなかったので、自作のボタンで作った(v2.3)
+                        RowLayout {
+                            id: divSpin
+                            property int from: 2
+                            property int to: 32
+                            property int value: 8
+                            onValueChanged: plugin.updatePreview()
+                            PenButton { text: "−"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.max(divSpin.from, divSpin.value - 1) }
+                            Label { text: divSpin.value; font.pixelSize: 18; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 36 }
+                            PenButton { text: "+"; flat: true; fontSize: 22; onClicked: divSpin.value = Math.min(divSpin.to, divSpin.value + 1) }
+                        }
+                    }
                 }
-                ToolButton { text: "+"; font.pixelSize: 22; onClicked: roundSlider.step(1) }
-            }
-            Label {
-                visible: plugin.toolMode === "insert"
-                text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
-                font.pixelSize: 12; opacity: 0.7
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                visible: plugin.toolMode === "thin"
-                Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
-                ToolButton { text: "−"; font.pixelSize: 22; onClicked: thinSlider.step(-1) }
-                BigSlider {
-                    id: thinSlider
-                    Layout.fillWidth: true
-                    from: 0; to: 20; stepSize: 1; value: 3
-                    onValueChanged: plugin.updatePreview()
+                ColumnLayout {
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("間引き ", "Thin ") + Math.round(thinSlider.value) + "px"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: thinSlider.step(-1) }
+                        BigSlider {
+                            id: thinSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 20; stepSize: 1; value: 3
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: thinSlider.step(1) }
+                    }
+                    Label {
+                        text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る。0 = 元の形と頂点を見るだけ",
+                                 "Removes vertices within this distance (on screen) of the line. The ends are kept. 0 = just view the original shape and vertices")
+                        font.pixelSize: 12; opacity: 0.7
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                    Item { Layout.fillHeight: true }
                 }
-                ToolButton { text: "+"; font.pixelSize: 22; onClicked: thinSlider.step(1) }
-            }
-            Label {
-                visible: plugin.toolMode === "thin"
-                text: tl("線からこの幅(画面上)以内の頂点を省く。始点と終点は残る。0 = 元の形と頂点を見るだけ",
-                         "Removes vertices within this distance (on screen) of the line. The ends are kept. 0 = just view the original shape and vertices")
-                font.pixelSize: 12; opacity: 0.7
-                Layout.fillWidth: true; wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                visible: plugin.toolMode === "insert"
-                Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
-                SpinBox { id: divSpin; from: 2; to: 32; editable: false; onValueChanged: plugin.updatePreview() }
             }
             RowLayout {
                 Layout.fillWidth: true
-                Button { text: tl("ログ", "Log"); onClicked: logDialog.open() }
+                PenButton { text: tl("ログ", "Log"); onClicked: logDialog.open() }
                 Item { Layout.fillWidth: true }
-                Button { text: tl("キャンセル", "Cancel"); onClicked: settingsPanel.close() }
-                Button {
+                PenButton { text: tl("キャンセル", "Cancel"); onClicked: settingsPanel.close() }
+                PenButton {
                     text: tl("実行", "Run")
                     highlighted: true
                     onClicked: {
@@ -757,9 +857,11 @@ Item {
                         setVal("mode", plugin.toolMode === "thin" ? 1 : 0);
                         var sel = plugin.previewSel;
                         var mode = plugin.toolMode;
+                        setVal("minSpacePx", Math.round(spaceSlider.value));
                         var tol = mode === "thin" ? plugin.thinTolerance() : 0;
+                        var minSp = mode === "thin" ? 0 : plugin.pxToMap(Math.round(spaceSlider.value));
                         settingsPanel.close();
-                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol);
+                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol, minSp);
                     }
                 }
             }
@@ -783,18 +885,21 @@ Item {
                 TextArea { id: logArea; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; font.pixelSize: 11 }
             }
             RowLayout {
-                Button { text: tl("全てコピー", "Copy all"); onClicked: { logArea.selectAll(); logArea.copy(); mainWindow.displayToast(tl("コピーしました", "Copied")); } }
-                Button { text: tl("消去", "Clear"); onClicked: { logLines = []; logArea.text = ""; } }
+                PenButton { text: tl("全てコピー", "Copy all"); onClicked: { logArea.selectAll(); logArea.copy(); mainWindow.displayToast(tl("コピーしました", "Copied")); } }
+                PenButton { text: tl("消去", "Clear"); onClicked: { logLines = []; logArea.text = ""; } }
                 Item { Layout.fillWidth: true }
-                Button { text: tl("閉じる", "Close"); onClicked: logDialog.close() }
+                PenButton { text: tl("閉じる", "Close"); onClicked: logDialog.close() }
             }
         }
     }
+
+    // プラグインが読み直されるときも、選択の色を戻しておく
+    Component.onDestruction: restoreSelection()
 
     Component.onCompleted: {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.1");
+        log("読み込み完了 v2.7");
     }
 }
