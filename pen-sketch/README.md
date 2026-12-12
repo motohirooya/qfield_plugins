@@ -104,6 +104,7 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
+- 2026-12-12 v1.26 opening the Vertex Tuner panel turns the Pen Sketch tool off (so Vertex Tuner's Move works with the pen)
 - 2026-12-12 v1.25 while a tool is on, other plugins' toolbar buttons (e.g. Vertex Tuner) can be pressed with the pen
 - 2026-12-11 v1.24 "Place vertices" drawing for Line / Polygon, with Confirm / Undo / Discard buttons while drawing (#19)
 - 2026-12-11 v1.23 In QField's edit mode, the tool buttons turn gray and the active tool is turned off; pressing one shows "Not available in edit mode" (#16)
