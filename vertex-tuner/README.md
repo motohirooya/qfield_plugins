@@ -25,7 +25,7 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
 ## Usage
 
 1. **Select features**
-   Long-press features to select them (multi-selection; features of one layer only).
+   Select features (multi-selection; features of one layer only).
 2. **Press the button**
    Press the Vertex Tuner button on the toolbar. A settings panel appears at the bottom and the curve is previewed on the map (resulting line and vertices in blue; while the panel is open, the original line turns translucent gray). You can move the map while the panel is open. Press the button again to close it.
 3. **Choose a mode and run**
