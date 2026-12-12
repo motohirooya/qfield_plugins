@@ -430,7 +430,7 @@ Item {
         minSp = minSp || 0;
         var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
-            mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
+            mainWindow.displayToast(tl("地物を選択してください", "Select features first"));
             return;
         }
         var layer = s.layer;
@@ -550,7 +550,7 @@ Item {
     function startPreview() {
         var s = getSelection();
         if (!s || !s.layer || s.features.length === 0) {
-            mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
+            mainWindow.displayToast(tl("地物を選択してください", "Select features first"));
             return false;
         }
         previewSel = s;
