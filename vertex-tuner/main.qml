@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.9
+// Version: 2.9.1
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -25,7 +25,7 @@
 //   書き換えは QField の「元に戻す」で戻せる
 //
 // 前提:
-//   ライン / ポリゴンレイヤ(Multi・Z・M 可)。編集可能であること。
+//   ライン / ポリゴンレイヤ(Multi・Z・M 可)。編集可能であること。ポイントは編集の「移動」だけ(v2.9.1)。
 //   Z と M は頂点の間を直線的に補間する。
 //
 // 履歴:
@@ -61,6 +61,7 @@
 //                    削除は頂点をタップ。スナップ(なし / 表示レイヤ / 同一レイヤ)を追加。
 //                    パネル上部の「挿入・間引き・編集」をタブにした(デバッグ版で追加・削除・スナップ・タブを実機確認。
 //                    地物が多いときの重さと、CRS が違うレイヤへのスナップは未確認)
+//   2026-12-12 v2.9.1 ポイントにも使えるようにした(編集の「移動」だけ。ほかはグレー)。実機未確認
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -132,7 +133,7 @@ Item {
         var type = m[1].toUpperCase();
         var dims = m[2] ? m[2].toUpperCase() : "";
         var t = type.match(/^(.*?)(ZM|Z|M)$/);
-        if (!m[2] && t && /^(LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON)$/.test(t[1])) { type = t[1]; dims = t[2]; }
+        if (!m[2] && t && /^(POINT|MULTIPOINT|LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON)$/.test(t[1])) { type = t[1]; dims = t[2]; }
         var str = m[3], pos = 0;
         function parseList() {
             // str[pos] === "("
@@ -156,6 +157,8 @@ Item {
             return items;
         }
         var body = parseList();
+        // MULTIPOINT (1 2, 3 4) の形は MULTIPOINT ((1 2), (3 4)) にそろえる(v2.9.1)
+        if (type === "MULTIPOINT" && body.length > 0 && typeof body[0][0] === "number") body = body.map(function (q) { return [q]; });
         return { type: type, dims: dims, body: body };
     }
 
@@ -170,7 +173,7 @@ Item {
             if (depth === 0) return ring(list);
             return "(" + list.map(function (x) { return nest(x, depth - 1); }).join(", ") + ")";
         }
-        var depth = { LINESTRING: 0, POLYGON: 1, MULTILINESTRING: 1, MULTIPOLYGON: 2 }[g.type];
+        var depth = { POINT: 0, MULTIPOINT: 1, LINESTRING: 0, POLYGON: 1, MULTILINESTRING: 1, MULTIPOLYGON: 2 }[g.type];
         return g.type + (g.dims ? " " + g.dims : "") + " " + nest(g.body, depth);
     }
 
@@ -321,6 +324,9 @@ Item {
     function pathsInfo(g) {
         if (!g) return [];
         function isClosed(r) { return r.length > 3 && samePt(r[0], r[r.length - 1]); }
+        // ポイントは 1 点の点列として扱う(移動だけに使う。v2.9.1)
+        if (g.type === "POINT") return [{ path: g.body, closed: false }];
+        if (g.type === "MULTIPOINT") return g.body.map(function (r) { return { path: r, closed: false }; });
         if (g.type === "LINESTRING") return [{ path: g.body, closed: isClosed(g.body) }];
         if (g.type === "MULTILINESTRING") return g.body.map(function (r) { return { path: r, closed: isClosed(r) }; });
         if (g.type === "POLYGON") return g.body.map(function (r) { return { path: r, closed: true }; });
@@ -610,6 +616,7 @@ Item {
     // 移動モード(v2.8)。頂点を動かすと previewGeoms が変わり、挿入・間引きのプレビューと実行もその形を使う
     // v2.9 で頂点の追加・削除とスナップを足し、パネルのボタン名を「編集」にした
     property string editTool: "move"   // "move"(移動) / "add"(追加) / "delete"(削除)
+    property bool pointSel: false      // 選択がポイントだけ(移動だけ使える。v2.9.1)
     property int snapMode: 0           // 0 なし / 1 表示レイヤ / 2 同一レイヤ
     property var vertexGroups: []      // buildVertexGroups の結果。各要素に px, py(プロジェクトCRS)を足す
     property var midpoints: []         // buildMidpoints の結果(追加用)
@@ -681,6 +688,9 @@ Item {
         previewGeoms.forEach(function (g) { op = op.concat(pathsOfGeom(g)); });
         origPaths = toProject(op);
         origGeoms = cloneGeoms(previewGeoms);
+        // ポイントは編集の「移動」だけ(挿入・間引き・追加・削除はグレー。v2.9.1)
+        pointSel = previewGeoms.length > 0 && previewGeoms.every(function (g) { return g && (g.type === "POINT" || g.type === "MULTIPOINT"); });
+        if (pointSel) { toolMode = "move"; editTool = "move"; log("ポイントなので移動だけ"); }
         editHistory = [];
         dragGroup = -1;
         snapLayerCache = null;
@@ -1260,7 +1270,7 @@ Item {
             text: mt.text
             font.pixelSize: 17
             font.bold: mt.selected
-            opacity: mt.selected ? 1 : 0.55
+            opacity: !mt.enabled ? 0.25 : mt.selected ? 1 : 0.55
         }
         Rectangle {
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -1351,7 +1361,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.9", "Vertex Tuner v2.9") +
+                text: tl("頂点調整 v2.9.1", "Vertex Tuner v2.9.1") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -1364,8 +1374,8 @@ Item {
                 RowLayout {
                     anchors.fill: parent
                     spacing: 0
-                    ModeTab { text: tl("挿入", "Insert"); selected: plugin.toolMode === "insert"; onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); } }
-                    ModeTab { text: tl("間引き", "Thin"); selected: plugin.toolMode === "thin"; onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); } }
+                    ModeTab { enabled: !plugin.pointSel; text: tl("挿入", "Insert"); selected: plugin.toolMode === "insert"; onClicked: { plugin.toolMode = "insert"; plugin.updatePreview(); } }
+                    ModeTab { enabled: !plugin.pointSel; text: tl("間引き", "Thin"); selected: plugin.toolMode === "thin"; onClicked: { plugin.toolMode = "thin"; plugin.updatePreview(); } }
                     ModeTab { text: tl("編集", "Edit"); selected: plugin.toolMode === "move"; onClicked: { plugin.toolMode = "move"; plugin.updatePreview(); } }
                 }
             }
@@ -1443,8 +1453,8 @@ Item {
                         Layout.fillWidth: true
                         spacing: 4
                         PenButton { Layout.fillWidth: true; text: tl("移動", "Move"); highlighted: plugin.editTool === "move"; onClicked: plugin.setEditTool("move") }
-                        PenButton { Layout.fillWidth: true; text: tl("追加", "Add"); highlighted: plugin.editTool === "add"; onClicked: plugin.setEditTool("add") }
-                        PenButton { Layout.fillWidth: true; text: tl("削除", "Delete"); highlighted: plugin.editTool === "delete"; onClicked: plugin.setEditTool("delete") }
+                        PenButton { Layout.fillWidth: true; enabled: !plugin.pointSel; opacity: enabled ? 1 : 0.4; text: tl("追加", "Add"); highlighted: plugin.editTool === "add"; onClicked: plugin.setEditTool("add") }
+                        PenButton { Layout.fillWidth: true; enabled: !plugin.pointSel; opacity: enabled ? 1 : 0.4; text: tl("削除", "Delete"); highlighted: plugin.editTool === "delete"; onClicked: plugin.setEditTool("delete") }
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -1485,7 +1495,8 @@ Item {
                         setVal("roundness", Math.round(roundSlider.value));
                         setVal("divisions", Math.round(divSlider.value));
                         setVal("thinPx", Math.round(thinSlider.value));
-                        setVal("mode", plugin.toolMode === "thin" ? 1 : plugin.toolMode === "move" ? 2 : 0);
+                        // ポイントで「編集」に固定したときは、ライン・ポリゴン用に覚えたモードを変えない
+                        if (!plugin.pointSel) setVal("mode", plugin.toolMode === "thin" ? 1 : plugin.toolMode === "move" ? 2 : 0);
                         var sel = plugin.previewSel;
                         var mode = plugin.toolMode;
                         var movedSet = plugin.changedFeatures();
@@ -1538,6 +1549,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.9");
+        log("読み込み完了 v2.9.1");
     }
 }
