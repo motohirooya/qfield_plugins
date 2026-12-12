@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.6
+// Version: 2.7
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -52,6 +52,7 @@
 //   2026-12-12 v2.4 プレビューを軽くした(文字列を作らずに計算、スライダーの間はまとめて計算、点を四角に)
 //   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
 //   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
+//   2026-12-12 v2.7 選択の色が灰色のまま残ることがあったのを直した
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -530,14 +531,25 @@ Item {
 
     // QField は選択中の地物を選択の色で、プラグインの描画より上に描くので、
     // 青いプレビューが下に隠れた(v1.9 の実機画面)。プレビュー中だけ選択の色を
-    // 半透明の灰色にし、閉じたら元に戻す(実機未確認。効いたかはログで見る)。
+    // 半透明の灰色にし、閉じたら元に戻す(v2.0 の実機で効くことを確認)。
+    // パネルを開いたままプラグインが読み直されると灰色のまま残り、次に開いたとき灰色を
+    // 「元の色」として覚えてしまった(v2.6 の実機ログ)。元の色は設定にも保存し、今の色が
+    // 灰色ならそちらを使う(v2.7)。
+    readonly property string dimColor: "#66808080"
     property var savedSelectionColor: null
     function dimSelection() {
         try {
             var ff = iface.findItemByObjectName("featureForm");
             if (!ff || ff.selectionColor === undefined) { log("selectionColor なし"); return; }
-            savedSelectionColor = ff.selectionColor;
-            ff.selectionColor = "#66808080";
+            var cur = String(ff.selectionColor);
+            if (cur.toLowerCase() === dimColor) {
+                cur = store ? String(store.value("global_origSelColor", "#ff7777")) : "#ff7777";
+                log("選択の色が灰色のまま残っていたので、元の色を " + cur + " とする");
+            } else if (store) {
+                store.setValue("global_origSelColor", cur); store.sync();
+            }
+            savedSelectionColor = cur;
+            ff.selectionColor = dimColor;
             log("選択の色 " + savedSelectionColor + " → " + ff.selectionColor);
         } catch (e) { log("選択の色の変更に失敗: " + e); }
     }
@@ -740,7 +752,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.6", "Vertex Tuner v2.6") +
+                text: tl("頂点調整 v2.7", "Vertex Tuner v2.7") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -881,10 +893,13 @@ Item {
         }
     }
 
+    // プラグインが読み直されるときも、選択の色を戻しておく
+    Component.onDestruction: restoreSelection()
+
     Component.onCompleted: {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.6");
+        log("読み込み完了 v2.7");
     }
 }

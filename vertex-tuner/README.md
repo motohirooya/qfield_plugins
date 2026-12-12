@@ -46,6 +46,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.7 fixed the selection color sometimes staying gray
 - 2026-12-12 v2.6 "Min gap" option for Insert
 - 2026-12-12 v2.5 same panel size in both modes
 - 2026-12-12 v2.4 faster preview
