@@ -47,6 +47,7 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
    - "↶ Undo" steps back one edit. "Run" saves only the features whose shape changed
    - Switching to Insert or Thin after editing works on the edited shape
    - Opening the panel turns off the Pen Sketch tool (so it does not take the vertex edits)
+   - For points only Edit > Move is available (the rest is grayed out)
 
    Thinning first and then inserting gives a smooth curve through fewer vertices. The preview follows the slider. Press "Run" to rewrite and save the selected features.
 4. **Log**
@@ -56,6 +57,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.9.1 points can be moved (Edit > Move only)
 - 2026-12-12 v2.9 Move mode becomes Edit: add and delete vertices, snapping (Off / Visible layers / Same layer); the mode switch is now tabs
 - 2026-12-12 v2.8 Move mode (drag vertices); opening the panel turns off the Pen Sketch tool; Divisions is a slider
 - 2026-12-12 v2.7 fixed the selection color sometimes staying gray
