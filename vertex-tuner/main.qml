@@ -1,7 +1,7 @@
 // ============================================================
 // 名称: Vertex Tuner (頂点調整)
 // Author: motohirooya
-// Version: 2.5
+// Version: 2.6
 // 対象: QField (iOS 最新版、iPad で確認)
 //
 // 概要:
@@ -51,6 +51,7 @@
 //   2026-12-12 v2.3 パネルのボタンと分割数を自作のボタンにし、ペンで押せるようにした
 //   2026-12-12 v2.4 プレビューを軽くした(文字列を作らずに計算、スライダーの間はまとめて計算、点を四角に)
 //   2026-12-12 v2.5 挿入と間引きでパネルの大きさが変わらないようにした
+//   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -171,9 +172,11 @@ Item {
     //   closed: 閉じた輪か(最後の点は最初の点と同じ前提)
     //   roundness: 頂点での接線の長さの倍率。1 = 求心 Catmull-Rom、0 = 元の折れ線、
     //              1 より大きいと大胆に膨らむ(2 を超えると波打ちやすい)
-    //   n: 1 区間あたりの分割数
+    //   n: 1 区間あたりの分割数(minSp があるときは上限)
+    //   minSp: 足す点どうしの最小間隔(地図単位。0 以下なら使わない)。区間の長さ / minSp まで
+    //          分割数を減らす。足す点だけを調整し、元の頂点は減らさない(v2.6)
     // 元の頂点は計算せずにそのまま入れるので、位置は変わらない。
-    function smoothPath(pts, closed, roundness, n) {
+    function smoothPath(pts, closed, roundness, n, minSp) {
         var p = [];
         for (var i = 0; i < pts.length; i++) {
             if (p.length === 0 || !samePt(p[p.length - 1], pts[i])) p.push(pts[i].slice());
@@ -207,8 +210,15 @@ Item {
                 c2.push(p2[d] - s * t12 * m2 / 3);
             }
             out.push(p1.slice());
-            for (var k = 1; k < n; k++) {
-                var t = k / n, u = 1 - t;
+            var segN = n;
+            if (minSp > 0) {
+                // 曲線の長さは、弦と制御点の折れ線の長さの平均で近似する
+                function dist(a, b) { return Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
+                var len = (dist(p1, p2) + dist(p1, c1) + dist(c1, c2) + dist(c2, p2)) / 2;
+                segN = Math.max(1, Math.min(n, Math.floor(len / minSp)));
+            }
+            for (var k = 1; k < segN; k++) {
+                var t = k / segN, u = 1 - t;
                 var b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
                 var q = [b0 * p1[0] + b1 * c1[0] + b2 * c2[0] + b3 * p2[0],
                          b0 * p1[1] + b1 * c1[1] + b2 * c2[1] + b3 * p2[1]];
@@ -276,7 +286,7 @@ Item {
         return { type: g.type, dims: g.dims, body: body };
     }
     function thinGeom(g, tol) { return mapRings(g, function (r, c) { return simplifyPath(r, c, tol); }); }
-    function smoothGeom(g, roundness, n) { return mapRings(g, function (r, c) { return smoothPath(r, c, roundness, n); }); }
+    function smoothGeom(g, roundness, n, minSp) { return mapRings(g, function (r, c) { return smoothPath(r, c, roundness, n, minSp); }); }
     // 線・輪ごとの点列の一覧
     function pathsOfGeom(g) {
         if (!g) return [];
@@ -293,8 +303,8 @@ Item {
     }
 
     // ジオメトリ全体を曲線化する。対象外の型なら null
-    function smoothWkt(wkt, roundness, n) {
-        var g = smoothGeom(parseWkt(wkt), roundness, n);
+    function smoothWkt(wkt, roundness, n, minSp) {
+        var g = smoothGeom(parseWkt(wkt), roundness, n, minSp);
         return g ? buildWkt(g) : null;
     }
 
@@ -368,20 +378,22 @@ Item {
     // sel はパネルを開いたときの選択(無ければ今の選択を取る)
     // tol は間引きの幅(地図単位、0 = 間引かない)
     // 1 本分の処理。挿入: 頂点を通るベジェ曲線にする / 間引き: 頂点を減らすだけ
-    function processWkt(wkt, mode, r, n, tol) {
+    // tol: 間引きの幅、minSp: 挿入で足す点の最小間隔(どちらも地図単位)
+    function processWkt(wkt, mode, r, n, tol, minSp) {
         if (mode === "thin") return thinWkt(wkt, tol);
-        return smoothWkt(wkt, r, n);
+        return smoothWkt(wkt, r, n, minSp);
     }
 
-    function run(mode, roundness, n, sel, tol) {
+    function run(mode, roundness, n, sel, tol, minSp) {
         tol = tol || 0;
+        minSp = minSp || 0;
         var s = sel || getSelection();
         if (!s || !s.layer || s.features.length === 0) {
             mainWindow.displayToast(tl("地物を長押しして選択してください", "Long-press features to select them first"));
             return;
         }
         var layer = s.layer;
-        log("実行: モード=" + mode + " 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 件数=" + s.features.length +
+        log("実行: モード=" + mode + " 丸み=" + roundness + "% 分割=" + n + " 間引き=" + tol + " 最小間隔=" + minSp + " 件数=" + s.features.length +
             " layer=" + safe(function () { return layer.name; }) +
             " wkbType=" + safe(function () { return layer.wkbType(); }));
         log("startEditing=" + safe(function () { return layer.startEditing(); }));
@@ -390,7 +402,7 @@ Item {
             var f = s.features[i];
             try {
                 var wkt = geomWkt(f);
-                var nw = processWkt(wkt, mode, roundness / 100, n, tol);
+                var nw = processWkt(wkt, mode, roundness / 100, n, tol, minSp);
                 if (!nw) { skipped++; log("[" + i + "] 対象外の型: " + String(wkt).substring(0, 40)); continue; }
                 if (replaceGeometry(layer, f, nw)) {
                     done++;
@@ -502,9 +514,10 @@ Item {
         var r = Math.round(roundSlider.value) / 100, n = divSpin.value;
         var thin = toolMode === "thin";
         var tol = thin ? thinTolerance() : 0;
+        var minSp = thin ? 0 : pxToMap(Math.round(spaceSlider.value));
         var cp = [];
         previewGeoms.forEach(function (g) {
-            var ng = thin ? thinGeom(g, tol) : smoothGeom(g, r, n);
+            var ng = thin ? thinGeom(g, tol) : smoothGeom(g, r, n, minSp);
             if (ng) cp = cp.concat(pathsOfGeom(ng));
         });
         // 点はどちらのモードでも、変更後の頂点(v1.8)。線と同じ点列を使う
@@ -559,15 +572,16 @@ Item {
 
     // 間引きの幅(画面の px)を、今の縮尺での地図単位に直す。
     // レイヤCRSとプロジェクトCRSが違うときは単位が合わないことがある(未対応)。
-    function thinTolerance() {
-        var px = Math.round(thinSlider.value);
-        if (px <= 0) return 0;
+    function thinTolerance() { return pxToMap(Math.round(thinSlider.value)); }
+    // 画面の px を今の縮尺での地図単位に直す(間引きの幅、挿入の最小間隔で使う)
+    function pxToMap(px) {
+        if (!(px > 0)) return 0;
         try {
             var w = mapCanvas.width > 0 ? mapCanvas.width : 100;
             var ms = mapCanvas.mapSettings;
             var a = ms.screenToCoordinate(Qt.point(0, 0)), b = ms.screenToCoordinate(Qt.point(w, 0));
             return px * Math.abs(b.x - a.x) / w;
-        } catch (e) { log("間引き幅の計算に失敗: " + e); return 0; }
+        } catch (e) { log("px から地図単位への変換に失敗: " + e); return 0; }
     }
 
     Item {
@@ -716,6 +730,7 @@ Item {
         onAboutToShow: {
             roundSlider.value = getVal("roundness", 150);
             thinSlider.value = getVal("thinPx", 3);
+            spaceSlider.value = getVal("minSpacePx", 0);
             divSpin.value = getVal("divisions", 8);
             plugin.toolMode = getVal("mode", 0) === 1 ? "thin" : "insert";
         }
@@ -725,7 +740,7 @@ Item {
             width: settingsPanel.availableWidth
             spacing: 6
             Label {
-                text: tl("頂点調整 v2.5", "Vertex Tuner v2.5") +
+                text: tl("頂点調整 v2.6", "Vertex Tuner v2.6") +
                       (plugin.previewSel ? "  (" + plugin.previewSel.features.length + tl(" 件)", ")") : "")
                 font.bold: true
             }
@@ -764,10 +779,18 @@ Item {
                         }
                         PenButton { text: "+"; flat: true; fontSize: 22; onClicked: roundSlider.step(1) }
                     }
-                    Label {
-                        text: tl("0% = 元の折れ線 / 100% = 標準 / 200% = 大胆", "0% = original polyline / 100% = standard / 200% = bold")
-                        font.pixelSize: 12; opacity: 0.7
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    // 足す点どうしの最小間隔(画面の px)。0 = 使わない。元の頂点は減らさない(v2.6)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: tl("最小間隔 ", "Min gap ") + Math.round(spaceSlider.value) + "px"; Layout.preferredWidth: 100 }
+                        PenButton { text: "−"; flat: true; fontSize: 22; onClicked: spaceSlider.step(-1) }
+                        BigSlider {
+                            id: spaceSlider
+                            Layout.fillWidth: true
+                            from: 0; to: 40; stepSize: 2; value: 0
+                            onValueChanged: plugin.updatePreview()
+                        }
+                        PenButton { text: "+"; flat: true; fontSize: 22; onClicked: spaceSlider.step(1) }
                     }
                     RowLayout {
                         Label { text: tl("1区間の分割数", "Divisions per segment"); Layout.fillWidth: true }
@@ -822,9 +845,11 @@ Item {
                         setVal("mode", plugin.toolMode === "thin" ? 1 : 0);
                         var sel = plugin.previewSel;
                         var mode = plugin.toolMode;
+                        setVal("minSpacePx", Math.round(spaceSlider.value));
                         var tol = mode === "thin" ? plugin.thinTolerance() : 0;
+                        var minSp = mode === "thin" ? 0 : plugin.pxToMap(Math.round(spaceSlider.value));
                         settingsPanel.close();
-                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol);
+                        run(mode, Math.round(roundSlider.value), divSpin.value, sel, tol, minSp);
                     }
                 }
             }
@@ -860,6 +885,6 @@ Item {
         refreshLang();
         initStore();
         iface.addItemToPluginsToolbar(tunerButton);
-        log("読み込み完了 v2.5");
+        log("読み込み完了 v2.6");
     }
 }

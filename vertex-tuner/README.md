@@ -32,6 +32,7 @@ In QField, open Settings → Plugins → "Install plugin from URL", enter the UR
 
    Insert (Bezier curve through the vertices):
    - Roundness: 0% = keep the original polyline, 100% = standard, 200% = bold (default 150%; too high makes it wavy)
+   - Min gap: added points are kept at least this far apart on screen (0-40 px). 0 = off. Original vertices are never removed
    - Divisions per segment: how many pieces between two vertices
 
    Thin (only removes vertices; no curve):
@@ -45,6 +46,7 @@ Note: running it twice on the same feature treats the added points as vertices, 
 
 ## History
 
+- 2026-12-12 v2.6 "Min gap" option for Insert
 - 2026-12-12 v2.5 same panel size in both modes
 - 2026-12-12 v2.4 faster preview
 - 2026-12-12 v2.3 panel buttons work with a pen
