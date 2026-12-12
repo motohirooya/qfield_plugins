@@ -55,7 +55,8 @@
 //   2026-12-12 v2.6 挿入に「最小間隔」(足す点どうしの最小の間隔、画面の px)を追加。丸みの説明文を削除
 //   2026-12-12 v2.7 選択の色が灰色のまま残ることがあったのを直した
 //   2026-12-12 v2.8 デバッグ版: 「移動」モードを追加(#22)。頂点をドラッグして動かす。
-//                    同じ位置の頂点は一緒に動く。地図の上でのドラッグの受け取りは実機未確認
+//                    同じ位置の頂点は一緒に動く。地図の上でのドラッグの受け取りは実機未確認。
+//                    パネルを開いたら Pen Sketch のツールをオフにする(ドラッグを取られるため。閉じても戻さない)
 //
 // 注意:
 //   - 同じ地物に 2 回かけると、足した点も頂点として扱うため点が増える
@@ -633,6 +634,23 @@ Item {
         savedSelectionColor = null;
     }
 
+    // Pen Sketch のツールがオンだと、その描画用の層(地図の一番上)がペンの操作を取ってしまい、
+    // 頂点をドラッグできなかった(v2.8 debug の実機)。パネルを開いたら、同じツールバーにある
+    // Pen Sketch のボタンの penSketchToolOff を呼んでツールをオフにする。閉じても戻さない。
+    // その関数がない版の Pen Sketch なら何もしない
+    function turnOffPenSketch() {
+        try {
+            var kids = tunerButton.parent ? tunerButton.parent.children : [];
+            for (var i = 0; i < kids.length; i++) {
+                if (typeof kids[i].penSketchToolOff === "function") {
+                    log("Pen Sketch のツールをオフ: " + kids[i].penSketchToolOff("Vertex Tuner"));
+                    return;
+                }
+            }
+            log("[debug] Pen Sketch の penSketchToolOff が見つからない");
+        } catch (e) { log("Pen Sketch のツールをオフにできなかった: " + e); }
+    }
+
     function stopPreview() {
         previewOn = false;
         previewSel = null;
@@ -944,7 +962,7 @@ Item {
             var md = getVal("mode", 0);
             plugin.toolMode = md === 1 ? "thin" : md === 2 ? "move" : "insert";
         }
-        onOpened: { if (!startPreview()) close(); else dimSelection(); }
+        onOpened: { if (!startPreview()) close(); else { dimSelection(); turnOffPenSketch(); } }
         onClosed: { restoreSelection(); stopPreview(); }
         ColumnLayout {
             width: settingsPanel.availableWidth
