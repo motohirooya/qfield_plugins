@@ -16,7 +16,6 @@ English: [README.md](README.md)
 
 - 説明: [vertex-tuner](vertex-tuner/README_ja.md)
 
-
 ## ライセンス
 
 MIT License([LICENSE](LICENSE))

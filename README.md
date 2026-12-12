@@ -16,7 +16,6 @@ Tunes the vertices of the selected lines / polygons: insert points along a Bezie
 
 - Details: [vertex-tuner](vertex-tuner/README.md)
 
-
 ## License
 
 MIT License ([LICENSE](LICENSE))
