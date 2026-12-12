@@ -2,7 +2,7 @@
 // 名称: Pen Sketch
 // Author: motohirooya
 // License: MIT
-// Version: 1.25
+// Version: 1.26
 // 対象: QField (iOS App Store 版 / iPad + Apple Pencil 互換ペン、iPhone で確認)
 //
 // 概要:
@@ -38,6 +38,7 @@
 //   - 各ツールの設定はプロジェクトごとに記憶する(QtCore の Settings)
 //
 // 履歴(主なもの。全部の履歴は README.md):
+//   2026-12-12 v1.26 Vertex Tuner のパネルを開くと、Pen Sketch のツールをオフにする(Vertex Tuner の「移動」を描画用の層が横取りしないように)
 //   2026-12-12 v1.25 ツールがオンのとき、ほかのプラグインのボタン(Vertex Tuner など)もペンで押せるようにした
 //   2026-12-11 v1.24 ライン・ポリゴンに「頂点を置く」描き方。描いている間は 確定・1つ戻る・破棄 のボタンだけにする(#19)
 //   2026-12-11 v1.23 編集モードではツールのボタンをグレーにし、オンのツールはオフにする。押すと「編集モードでは使用できません」(#16)
@@ -738,6 +739,22 @@ Item {
       syncPalette();
     }
     setExpanded(!expanded);
+  }
+
+  // ほかのプラグイン(Vertex Tuner など)から、Pen Sketch のツールをオフにしてもらう(v1.26)。
+  // ツールがオンだと描画用の層(z 1000)がペンの操作を先に取り、Vertex Tuner の「移動」ができないため。
+  // QField の選択は消さない。オンだったかどうかを返す。
+  function penSketchToolOff(caller) {
+    var who = caller ? String(caller) : "(不明)";
+    if (mode === "") { log(who + " からツールオフの依頼: もともとオフ"); return false; }
+    var was = mode;
+    var dropped = pendingVertices.length;
+    mode = "";
+    clearVertices();
+    syncPalette();
+    log(who + " からツールオフの依頼: " + modeLabel(was) + " オフ" + (dropped > 0 ? "(未確定の頂点 " + dropped + " 個を破棄)" : ""));
+    if (dropped > 0) toast(tl("Pen Sketch の未確定の線を破棄しました", "Pen Sketch: discarded the unfinished shape"));
+    return true;
   }
 
   function toggleMode(m) {
@@ -1619,6 +1636,8 @@ Item {
     iconColor: plugin.mode !== "" && !plugin.expanded ? Theme.mainColor : "white"
     bgcolor: plugin.mode !== "" && !plugin.expanded ? "#ffffff" : (plugin.expanded ? "#555555" : Theme.darkGray)
     round: true
+    // ほかのプラグインがツールバーの子から探して呼ぶ(v1.26、Vertex Tuner がパネルを開いたとき)
+    function penSketchToolOff(caller) { return plugin.penSketchToolOff(caller); }
     // 初回の設定が済んでいないときは、タップでも長押しでも初回の設定画面を出す
     onClicked: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else plugin.menuTapped(); }
     onPressAndHold: { plugin.refreshLanguage(); if (!plugin.inputModeSet) plugin.openFirstRun(); else commonDialog.open(); }
@@ -1922,7 +1941,7 @@ Item {
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent ? parent.width - 40 : 400, 460)
-    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.25)"
+    title: (firstRun ? plugin.tl("Pen Sketch へようこそ", "Welcome to Pen Sketch") : plugin.tl("Pen Sketch 共通の設定", "Pen Sketch settings")) + " (v1.26)"
     standardButtons: Dialog.Ok | Dialog.Cancel
 
     property bool firstRun: false   // 初めて使うときに出した場合 true
@@ -2072,7 +2091,7 @@ Item {
     iface.addItemToPluginsToolbar(undoButton);
     iface.addItemToPluginsToolbar(discardButton);
     attachStateMachine();
-    log("プラグイン読み込み完了 v1.25");
+    log("プラグイン読み込み完了 v1.26");
     detectLanguage();
     initStore();
     loadGlobal();
