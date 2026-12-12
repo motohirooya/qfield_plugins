@@ -71,6 +71,7 @@ If no output layer has been chosen, this screen opens the first time you press t
 - **Type field**: choose a field with a "Value Map" (see "Preparing in QGIS")
   - A field named `TYPE` is chosen automatically when you choose the layer
   - With "(No type)", only the geometry is saved and no attribute is written
+- **Drawing** (Line / Polygon): "Freehand" (default) or "Place vertices"
 - Settings are remembered per project and per tool
 
 ### 4. Drawing
@@ -79,6 +80,10 @@ If no output layer has been chosen, this screen opens the first time you press t
 - **Point**: placed where the pen first touches (only one point even if the pen moves a little)
 - **Line**: saved the moment you lift the pen. The next line you draw becomes a new feature
 - **Polygon**: saved the moment you lift the pen, closing the shape from end to start. A self-intersecting shape is not saved and an error is shown
+- **Place vertices** (Drawing setting): each pen tap places a vertex (with "Use a pen" off, a finger tap too; a finger drag moves the map)
+  - Once a vertex is placed, the toolbar shows only **Confirm** (✓), **Undo** (↶) and **Discard** (✕). You cannot switch tools while drawing
+  - Confirm needs 2 points for a line and 3 for a polygon (gray until then). If the shape cannot be saved (e.g. self-intersection), the vertices are kept
+  - Vertices stay when you move the map. They are discarded if QField switches to edit mode
 - The attribute form does not open. Other attributes are not entered, so required fields must be satisfied by default values
 
 ### 5. Select
@@ -99,8 +104,8 @@ The UI is shown in Japanese when QField's language is Japanese, otherwise in Eng
 
 ## History
 
-- 2026-12-12 v1.25 while a tool is on, other plugins' toolbar buttons (e.g. Vertex Tuner) can be pressed with the pen (debug)
-- 2026-12-11 v1.24 "Place vertices" drawing for Line / Polygon, with Confirm / Undo / Discard buttons while drawing (#19) (debug)
+- 2026-12-12 v1.25 while a tool is on, other plugins' toolbar buttons (e.g. Vertex Tuner) can be pressed with the pen
+- 2026-12-11 v1.24 "Place vertices" drawing for Line / Polygon, with Confirm / Undo / Discard buttons while drawing (#19)
 - 2026-12-11 v1.23 In QField's edit mode, the tool buttons turn gray and the active tool is turned off; pressing one shows "Not available in edit mode" (#16)
 - 2026-12-10 v1.22 When QField is in edit mode, show a message and do not add or select features
 - 2026-12-10 v1.21 Close the feature list that QField opens on a pen tap (placing a point, or a tap with Line / Polygon) (v1.17–v1.20 were debug attempts)
